@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../app.dart';
 import '../../core/api.dart';
 
@@ -26,47 +27,44 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: forest,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: const Icon(Icons.eco, color: Colors.white, size: 36),
-              ),
-              const SizedBox(height: 16),
-              const Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: 'Sajha',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    TextSpan(
-                      text: 'Supply',
-                      style: TextStyle(
-                        color: forest,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                style: TextStyle(fontSize: 28),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Collective Buying. Smarter Living.',
-                style: TextStyle(color: Color(0xff64746b)),
-              ),
-              const SizedBox(height: 28),
-              const CircularProgressIndicator(strokeWidth: 2),
-            ],
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: forest,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Icon(Icons.eco, color: Colors.white, size: 36),
           ),
-        ),
-      );
+          const SizedBox(height: 16),
+          const Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Sajha',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                TextSpan(
+                  text: 'Supply',
+                  style: TextStyle(color: forest, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            style: TextStyle(fontSize: 28),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Collective Buying. Smarter Living.',
+            style: TextStyle(color: Color(0xff64746b)),
+          ),
+          const SizedBox(height: 28),
+          const CircularProgressIndicator(strokeWidth: 2),
+        ],
+      ),
+    ),
+  );
 }
