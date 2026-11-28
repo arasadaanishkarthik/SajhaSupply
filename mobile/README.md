@@ -1,17 +1,32 @@
-# sajha_supply
+# SajhaSupply Mobile
 
-A new Flutter project.
+## Run on Android
 
-## Getting Started
+From `mobile/`, run:
 
-This project is a starting point for a Flutter application.
+```shell
+flutter pub get
+flutter run -d <device-id>
+```
 
-A few resources to get you started if this is your first Flutter project:
+The Android emulator API default is `http://10.0.2.2:5000/api`. Override it at
+build time with `--dart-define=API_BASE_URL=...`.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+### Connect a USB-connected phone to a local backend
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Start the backend from `backend/` with a configured `.env` and MongoDB, then
+forward the phone's localhost port to the development computer:
+
+```shell
+adb -s ZA223C8DQJ reverse tcp:5000 tcp:5000
+cd ..\mobile
+flutter run -d ZA223C8DQJ --dart-define=API_BASE_URL=http://127.0.0.1:5000/api
+```
+
+For a phone connected over Wi-Fi, use the computer's reachable LAN address
+instead of `127.0.0.1`. Do not put credentials in the app or in
+`--dart-define`.
+
+If the backend is unavailable, product and cart screens show an error with a
+retry action, and authentication reports that the API could not be reached.
+Debug builds permit local HTTP for development; use HTTPS for release APIs.
