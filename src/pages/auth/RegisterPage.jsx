@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, Leaf, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import FarmingBackdrop from '../../components/common/FarmingBackdrop';
 import { toast } from 'sonner';
 
 const indianStates = ['Uttar Pradesh', 'Bihar', 'Madhya Pradesh', 'Rajasthan', 'Maharashtra', 'Gujarat', 'Punjab', 'Haryana', 'Uttarakhand', 'Jharkhand'];
@@ -38,21 +39,37 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAF8] flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="ambient-glow-tl" />
-      <div className="ambient-glow-br" />
+    <div className="min-h-screen bg-[#F5F9F4] flex items-center justify-center p-4 relative overflow-hidden">
+      <FarmingBackdrop variant="grains" />
 
       <div className="w-full max-w-md relative z-10">
-        <Link to="/" className="flex items-center gap-2.5 justify-center mb-8 group">
-          <div className="w-10 h-10 bg-forest-600 rounded-2xl flex items-center justify-center shadow-md shadow-forest-600/20 group-hover:bg-forest-700 transition-all">
-            <Leaf className="w-5 h-5 text-white" />
+        <Link to="/" className="flex items-center gap-2.5 justify-center mb-7 group">
+          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-white/95 border border-white shadow-md">
+            <div className="w-9 h-9 bg-forest-600 rounded-xl flex items-center justify-center shadow-sm group-hover:bg-forest-700 transition-all">
+              <Leaf className="w-5 h-5 text-white" />
+            </div>
+            <span className="font-extrabold text-2xl text-[#17251F] tracking-tight">
+              Sajha<span className="text-forest-600">Supply</span>
+            </span>
           </div>
-          <span className="font-extrabold text-2xl text-[#17251F] tracking-tight">
-            Sajha<span className="text-forest-600">Supply</span>
-          </span>
         </Link>
 
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="glass-card p-8 border border-white/80 shadow-2xl">
+        <motion.div
+          initial={{ opacity: 0, y: 22, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          className="relative overflow-hidden bg-white/95 backdrop-blur-md rounded-3xl p-8 border border-white/90 shadow-[0_24px_60px_rgba(13,46,34,0.22)]"
+        >
+          <motion.div
+            aria-hidden="true"
+            className="absolute top-0 left-0 right-0 h-1.5"
+            style={{
+              background: 'linear-gradient(90deg, #174C38, #53A263, #F4B860, #2F7655, #174C38)',
+              backgroundSize: '200% 100%',
+            }}
+            animate={{ backgroundPosition: ['0% 50%', '200% 50%'] }}
+            transition={{ duration: 7, repeat: Infinity, ease: 'linear' }}
+          />
           <div className="flex gap-2 mb-6">
             {[1, 2].map(s => (
               <div key={s} className={`flex-1 h-1.5 rounded-full ${step >= s ? 'bg-forest-600' : 'bg-gray-200/80'} transition-colors`} />
@@ -95,7 +112,7 @@ export default function RegisterPage() {
                         key={r.value}
                         type="button"
                         onClick={() => set('role', r.value)}
-                        className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${form.role === r.value ? 'border-forest-600 bg-forest-50/90 shadow-xs' : 'border-white/80 bg-white/50 hover:bg-white/80'}`}
+                        className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${form.role === r.value ? 'border-forest-600 bg-forest-50/90 shadow-xs' : 'border-forest-200/80 bg-forest-50/40 hover:bg-forest-50/80 hover:border-forest-400/70'}`}
                       >
                         <span className="text-xl">{r.label.split(' ')[0]}</span>
                         <div>

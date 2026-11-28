@@ -9,6 +9,7 @@ import {
 import Footer from '../../components/layout/Footer';
 import ButtonAnimatedGradient from '@/components/ui/button-animated-gradient';
 import VoyageSlider from '@/components/ui/voyage-slider';
+import CardsShader from '@/components/ui/cards-shader-effect';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
 
@@ -131,10 +132,10 @@ function HoverRevealCard({ type, image, title, supportingLine, children }) {
 }
 
 const stats = [
-  { label: 'Villages Connected', value: '5+', icon: MapPin },
-  { label: 'Registered Shopkeepers', value: '112', icon: Users },
-  { label: 'Average Bulk Savings', value: '14.2%', icon: TrendingDown },
-  { label: 'Orders Fulfilled', value: '423', icon: Package },
+  { label: 'Villages Connected', value: '5+', subtitle: 'Rampur, Shivpur, Anandpur & more', icon: MapPin, shaderIndex: 0 },
+  { label: 'Registered Shopkeepers', value: '112', subtitle: 'Active rural Kirana partners', icon: Users, shaderIndex: 1 },
+  { label: 'Average Bulk Savings', value: '14.2%', subtitle: 'Saved through collective pooling', icon: TrendingDown, shaderIndex: 2 },
+  { label: 'Orders Fulfilled', value: '423', subtitle: 'Consolidated cluster deliveries', icon: Package, shaderIndex: 3 },
 ];
 
 const features = [
@@ -339,27 +340,32 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Stats Section: Glass Cards */}
-      <section className="relative z-10 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
-            {stats.map((stat, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 16 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.08 }}
-                className="glass-card p-6 text-center hover:scale-[1.02] transition-transform duration-200"
-              >
-                <div className="w-10 h-10 bg-forest-50/80 border border-forest-100 rounded-xl flex items-center justify-center mx-auto mb-3 text-forest-600">
-                  <stat.icon className="w-5 h-5" />
-                </div>
-                <div className="text-3xl font-extrabold text-[#17251F] tracking-tight">{stat.value}</div>
-                <div className="text-xs text-[#64746B] mt-1 font-medium">{stat.label}</div>
-              </motion.div>
-            ))}
-          </div>
+      {/* Stats Section: Interactive 3D Shader Flip Cards over gentle farming meadow backdrop */}
+      <section className="relative z-10 py-14 overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
+          <img
+            src={`${baseUrl}images/farming-meadow-bg.jpg`}
+            alt=""
+            loading="lazy"
+            className="w-full h-full object-cover opacity-35"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(248,250,248,0.88) 0%, rgba(244,250,245,0.45) 50%, rgba(248,250,248,0.92) 100%)',
+            }}
+          />
+        </div>
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.5 }}
+          >
+            <CardsShader items={stats} />
+          </motion.div>
         </div>
       </section>
 
@@ -439,7 +445,13 @@ export default function HomePage() {
       {/* COLLECTIVE PURCHASING INTERACTIVE SIMULATOR */}
       <section className="relative z-10 py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-12">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.5 }}
+            className="text-center max-w-2xl mx-auto mb-12"
+          >
             <span className="badge bg-amber-100/70 text-amber-800 border border-amber-200 mb-3">
               Interactive Prototype Demonstration
             </span>
@@ -447,11 +459,17 @@ export default function HomePage() {
             <p className="section-subtitle">
               Adjust village order quantities below and experience how combining requirements unlocks bulk discounts in real time.
             </p>
-          </div>
+          </motion.div>
 
           <div className="grid lg:grid-cols-12 gap-8 items-start">
             {/* Controls */}
-            <div className="lg:col-span-7 glass-card p-6 sm:p-8 space-y-6">
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5 }}
+              className="lg:col-span-7 glass-card p-6 sm:p-8 space-y-6"
+            >
               <div>
                 <label className="label text-xs uppercase tracking-wider text-[#64746B] font-bold mb-2.5">
                   Select Commodity Product
@@ -501,10 +519,16 @@ export default function HomePage() {
                   ))}
                 </div>
               </div>
-            </div>
+            </motion.div>
 
             {/* Live Calculation Output Card */}
-            <div className="lg:col-span-5 glass-panel p-6 sm:p-8 border-forest-200/70 shadow-card-hover space-y-6">
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5, delay: 0.1 }}
+              className="lg:col-span-5 glass-panel p-6 sm:p-8 border-forest-200/70 shadow-card-hover space-y-6"
+            >
               <div>
                 <div className="text-xs font-bold text-[#64746B] uppercase tracking-wider mb-1">
                   Combined Bulk Quantity
@@ -556,17 +580,19 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <button
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={triggerConfetti}
                 className="btn-primary w-full py-3.5 flex items-center justify-center gap-2 text-sm shadow-md hover:shadow-lg"
               >
                 <Sparkles className="w-4 h-4 text-amber-300" /> Simulate Bulk Lock-In
-              </button>
+              </motion.button>
 
               <p className="text-[11px] text-[#64746B] text-center italic">
                 *Illustrative estimates based on typical wholesale manufacturer contracts.
               </p>
-            </div>
+            </motion.div>
           </div>
         </div>
       </section>
@@ -602,8 +628,16 @@ export default function HomePage() {
 
           <div className="grid md:grid-cols-3 gap-6">
             {features.slice(0, 3).map((card, i) => (
-              <div key={i} className="glass-card p-6 space-y-4 hover:scale-[1.02] transition-transform duration-200">
-                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center border shadow-xs ${card.color}`}>
+              <motion.div
+                key={i}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ delay: i * 0.1, duration: 0.45 }}
+                whileHover={{ y: -5, boxShadow: '0 16px 38px rgba(23, 76, 56, 0.12)' }}
+                className="group glass-card p-6 space-y-4 transition-colors duration-200"
+              >
+                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center border shadow-xs transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6 ${card.color}`}>
                   <card.icon className="w-5 h-5" />
                 </div>
                 <h3 className="font-bold text-[#17251F] text-base">{card.title}</h3>
@@ -611,7 +645,7 @@ export default function HomePage() {
                 <div className="pt-2 border-t border-gray-100/80 text-xs font-bold text-forest-700">
                   Included in All Village Hubs
                 </div>
-              </div>
+              </motion.div>
             ))}
           </div>
         </div>
@@ -620,9 +654,21 @@ export default function HomePage() {
       {/* CTA Section */}
       <section className="relative z-10 py-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-gradient-to-br from-forest-600 to-forest-800 rounded-3xl p-10 sm:p-14 text-center text-white shadow-2xl relative overflow-hidden">
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.5 }}
+            className="bg-gradient-to-br from-forest-600 to-forest-800 rounded-3xl p-10 sm:p-14 text-center text-white shadow-2xl relative overflow-hidden"
+          >
             <div className="absolute top-0 right-0 w-80 h-80 bg-white/10 rounded-full blur-3xl pointer-events-none" />
-            <Leaf className="w-10 h-10 text-forest-200 mx-auto mb-4" />
+            <motion.div
+              animate={{ rotate: [0, -8, 6, 0] }}
+              transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+              className="inline-block"
+            >
+              <Leaf className="w-10 h-10 text-forest-200 mx-auto mb-4" />
+            </motion.div>
             <h2 className="text-3xl sm:text-4xl font-extrabold mb-4 tracking-tight">Start Saving Today</h2>
             <p className="text-forest-100 text-base sm:text-lg mb-8 max-w-xl mx-auto font-normal">
               Join over 112 shopkeepers from 5 villages who are already buying smarter with SajhaSupply.
@@ -635,7 +681,7 @@ export default function HomePage() {
                 Login to Demo
               </Link>
             </div>
-          </div>
+          </motion.div>
         </div>
       </section>
 
