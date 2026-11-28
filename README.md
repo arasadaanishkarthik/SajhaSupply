@@ -85,3 +85,24 @@ npm run build
 
 ## 📄 License
 This project is licensed under the MIT License.
+---
+
+## Local Phase 1 development (existing checkout)
+
+Do not clone the repository again. Run the React site from this project directory with `npm install` and `npm run dev` (Vite defaults to `http://localhost:5173`). The latest main-branch website uses local demo data for its auth, cart, and catalog flows. The Node API remains available separately for the mobile app and direct API integrations.
+
+### Backend and MongoDB
+
+See [`backend/API.md`](backend/API.md) for the API. In `backend/`, copy `.env.example` to `.env`, set a MongoDB connection string and a long random `JWT_SECRET`, then run `npm install`, `npm run seed`, and `npm run dev`. The seed script reuses `src/data/products.js` and upserts by original product id. Never commit `.env`.
+
+The API listens on port 5000. The retained React API helper defaults to `http://localhost:5000/api`; set `VITE_API_BASE_URL` in a root `.env` to override it when using that helper. The backend CORS allowlist is configured by `CORS_ORIGINS`.
+
+### EmailJS
+
+See [`EMAILJS_SETUP.md`](EMAILJS_SETUP.md) for the two shared templates, environment variables, security boundaries, and delivery test procedure.
+
+### Android app
+
+The Flutter source is in `mobile/`. From that directory run `flutter create --platforms=android .` once to generate Android platform scaffolding, then `flutter pub get` and `flutter run`. The default API URL uses Android emulator host routing (`http://10.0.2.2:5000/api`). For a physical device, use `flutter run --dart-define=API_BASE_URL=http://YOUR_LAPTOP_LAN_IP:5000/api`. For an APK use `flutter build apk --release` and retrieve `build/app/outputs/flutter-apk/app-release.apk`.
+
+Flutter SDK/Android SDK and MongoDB are machine-level prerequisites; this repository does not contain credentials or a configured database URI. The current Flutter feature set connects auth, products, details, cart, and profile routes; do not treat an Android build or MongoDB-backed flow as verified until the local toolchain/database are configured and run.
