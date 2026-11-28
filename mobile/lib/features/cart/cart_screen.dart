@@ -2,12 +2,42 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
+import '../../core/platform_repository.dart';
+import '../orders/orders_screen.dart';
 import 'cart_repository.dart';
 
-class CartScreen extends ConsumerWidget {
+class CartScreen extends ConsumerStatefulWidget {
   const CartScreen({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+  ConsumerState<CartScreen> createState() => _CartScreenState();
+}
+
+class _CartScreenState extends ConsumerState<CartScreen> {
+  bool checkingOut = false;
+
+  Future<void> _checkout() async {
+    setState(() => checkingOut = true);
+    try {
+      await ref.read(platformRepositoryProvider).checkoutCart();
+      ref.invalidate(cartProvider);
+      ref.invalidate(ordersProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Order placed successfully!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(e))));
+      }
+    } finally {
+      if (mounted) setState(() => checkingOut = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Shopping cart')),
     body: ref
         .watch(cartProvider)
@@ -162,19 +192,33 @@ class CartScreen extends ConsumerWidget {
                   top: false,
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
-                          'Total order estimate',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Total order estimate',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              '₹${total.toStringAsFixed(0)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xff174c38),
+                                fontSize: 18,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          '₹${total.toStringAsFixed(0)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xff174c38),
-                            fontSize: 18,
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: checkingOut ? null : _checkout,
+                          child: Text(
+                            checkingOut
+                                ? 'Placing Order...'
+                                : 'Place Wholesale Order',
                           ),
                         ),
                       ],

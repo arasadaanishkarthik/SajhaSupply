@@ -1,19 +1,40 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, X, Users, MapPin, Calendar, Clock, DollarSign, Package } from 'lucide-react';
-import { groupOrders } from '../../data/groupOrders';
+import { Check, X, Users, MapPin } from 'lucide-react';
+import { apiRequest } from '../../lib/api';
 import { Badge, ProgressBar } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
 export default function SupplierBulkRequests() {
-  const [requests, setRequests] = useState(groupOrders);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const handleAction = (id, action) => {
-    setRequests(prev => prev.map(r => r.id === id ? { ...r, status: action === 'accept' ? 'confirmed' : 'cancelled' } : r));
-    if (action === 'accept') {
-      toast.success(`Bulk order confirmed and queued for fulfillment!`);
-    } else {
-      toast.error(`Bulk request declined.`);
+  const loadRequests = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/group-orders?mine=true');
+      setRequests(Array.isArray(data) ? data : []);
+    } catch (err) {
+      toast.error(err.message || 'Could not load bulk requests');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadRequests();
+  }, [loadRequests]);
+
+  const handleAction = async (id, action) => {
+    try {
+      await apiRequest(`/group-orders/${id}/supplier-action`, {
+        method: 'POST',
+        body: { action },
+      });
+      toast.success(action === 'accept' ? 'Bulk order confirmed & stock reserved!' : action === 'processing' ? 'Marked as processing' : 'Bulk request declined');
+      loadRequests();
+    } catch (err) {
+      toast.error(err.message || 'Action failed');
     }
   };
 
@@ -21,89 +42,94 @@ export default function SupplierBulkRequests() {
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-bold text-gray-900">Incoming Collective Bulk Requests</h2>
-        <p className="text-sm text-gray-500">Review aggregated demand across multiple villages and confirm orders</p>
+        <p className="text-sm text-gray-500">Review aggregated village demand, lock bulk prices, and trigger fulfillment</p>
       </div>
 
-      <div className="space-y-4">
-        {requests.map(order => {
-          const totalVal = order.currentQty * order.bulkPrice;
-          const pct = Math.min(100, Math.round((order.currentQty / order.targetQty) * 100));
+      {loading ? (
+        <div className="card p-8 text-center text-sm text-gray-500">Loading collective requests...</div>
+      ) : requests.length === 0 ? (
+        <div className="card p-8 text-center text-sm text-gray-500">No collective group requests for your products yet.</div>
+      ) : (
+        <div className="space-y-4">
+          {requests.map(order => {
+            const effectivePrice = order.effectiveBulkPrice ?? order.bulkPrice;
+            const totalVal = order.currentQty * effectivePrice;
+            const pct = Math.min(100, Math.round((order.currentQty / order.targetQty) * 100));
+            const canDecide = ['active', 'target_achieved'].includes(order.status);
 
-          return (
-            <motion.div key={order.id} className="card p-5 hover:shadow-card-hover transition-all">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-gray-100">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-base text-gray-900">{order.productName}</h3>
-                    <Badge status={order.status} />
-                  </div>
-                  <div className="text-sm text-gray-500 mt-0.5">{order.productVariant} · Request ID: {order.id}</div>
-                </div>
-
-                <div className="flex items-center gap-6">
+            return (
+              <motion.div key={order.id} className="card p-5 hover:shadow-card-hover transition-all">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-gray-100">
                   <div>
-                    <div className="text-xs text-gray-400">Total Bulk Value</div>
-                    <div className="text-lg font-bold text-forest-600">₹{totalVal.toLocaleString()}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-gray-400">Target Volume</div>
-                    <div className="text-base font-semibold text-gray-800">{order.currentQty} / {order.targetQty} units</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Progress */}
-              <div className="py-3">
-                <div className="flex justify-between text-xs text-gray-500 mb-1">
-                  <span>Aggregation Progress ({pct}%)</span>
-                  <span>Closes: {order.deadline}</span>
-                </div>
-                <ProgressBar value={order.currentQty} max={order.targetQty} color={pct >= 100 ? 'forest' : 'amber'} />
-              </div>
-
-              {/* Participating villages */}
-              <div className="py-3">
-                <div className="text-xs font-semibold text-gray-600 mb-2 flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-forest-600" />
-                  Participating Village Hubs ({order.villages.length} Villages Combined):
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {order.villages.map((v, idx) => (
-                    <div key={idx} className="bg-page border border-gray-100 rounded-xl p-2.5">
-                      <div className="flex items-center gap-1 text-xs font-bold text-gray-800">
-                        <MapPin className="w-3 h-3 text-forest-600" /> {v.villageName}
-                      </div>
-                      <div className="text-xs text-gray-500 mt-1">{v.qty} units ({v.shopkeepers} shops)</div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-bold text-base text-gray-900">{order.productName}</h3>
+                      <Badge status={order.status} label={order.status.replace('_', ' ')} />
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <div className="text-sm text-gray-500 mt-0.5">{order.productVariant} · {order.title}</div>
+                  </div>
 
-              {/* Actions */}
-              <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-                <div className="text-xs text-gray-500">
-                  Agreed Bulk Price: <strong className="text-forest-700">₹{order.bulkPrice}/unit</strong> (Retail: ₹{order.unitPrice})
+                  <div className="flex items-center gap-6">
+                    <div>
+                      <div className="text-xs text-gray-400">Total Bulk Value</div>
+                      <div className="text-lg font-bold text-forest-600">₹{totalVal.toLocaleString()}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-400">Pooled Volume</div>
+                      <div className="text-base font-semibold text-gray-800">{order.currentQty} / {order.targetQty} {order.unit}</div>
+                    </div>
+                  </div>
                 </div>
-                {order.status === 'active' && (
-                  <div className="flex gap-2">
-                    <button onClick={() => handleAction(order.id, 'accept')} className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5" /> Accept & Lock Bulk Price
-                    </button>
-                    <button onClick={() => handleAction(order.id, 'reject')} className="btn-secondary text-xs py-2 px-3 text-red-600 border-red-200 hover:bg-red-50 flex items-center gap-1">
-                      <X className="w-3.5 h-3.5" /> Decline
-                    </button>
+
+                <div className="py-3">
+                  <div className="flex justify-between text-xs text-gray-500 mb-1">
+                    <span>Aggregation Progress ({pct}%)</span>
+                    <span>Closes: {new Date(order.deadline).toLocaleDateString()}</span>
                   </div>
-                )}
-                {order.status === 'confirmed' && (
-                  <div className="text-xs text-forest-600 font-bold flex items-center gap-1">
-                    <Check className="w-4 h-4" /> Confirmed for Fulfillment
+                  <ProgressBar value={order.currentQty} max={order.targetQty} color={pct >= 100 ? 'forest' : 'amber'} />
+                </div>
+
+                <div className="py-3">
+                  <div className="text-xs font-semibold text-gray-600 mb-2 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-forest-600" />
+                    Participating Village Hubs ({(order.villages || []).length} Villages):
                   </div>
-                )}
-              </div>
-            </motion.div>
-          );
-        })}
-      </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(order.villages || []).map((v, idx) => (
+                      <div key={idx} className="bg-page border border-gray-100 rounded-xl p-2.5">
+                        <div className="flex items-center gap-1 text-xs font-bold text-gray-800">
+                          <MapPin className="w-3 h-3 text-forest-600" /> {v.villageName}
+                        </div>
+                        <div className="text-xs text-gray-500 mt-1">{v.qty} units ({v.shopkeepers} shops)</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100">
+                  <div className="text-xs text-gray-500">
+                    Bulk Rate: <strong className="text-forest-700">₹{effectivePrice}/{order.unit}</strong> (Retail: ₹{order.unitPrice})
+                  </div>
+                  {canDecide && (
+                    <div className="flex gap-2">
+                      <button onClick={() => handleAction(order.id, 'accept')} className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5" /> Accept & Lock Price
+                      </button>
+                      <button onClick={() => handleAction(order.id, 'reject')} className="btn-secondary text-xs py-2 px-3 text-red-600 border-red-200 hover:bg-red-50 flex items-center gap-1">
+                        <X className="w-3.5 h-3.5" /> Decline
+                      </button>
+                    </div>
+                  )}
+                  {order.status === 'confirmed' && (
+                    <button onClick={() => handleAction(order.id, 'processing')} className="btn-secondary text-xs py-2 px-4">
+                      Start Processing Lot
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

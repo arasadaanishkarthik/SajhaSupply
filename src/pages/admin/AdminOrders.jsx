@@ -1,28 +1,82 @@
-import { useState } from 'react';
-import { orders } from '../../data/orders';
+import { useCallback, useEffect, useState } from 'react';
+import { Search, Download } from 'lucide-react';
+import { apiRequest } from '../../lib/api';
 import { Badge } from '../../components/common/UIComponents';
-import { Search, Filter, Download } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function AdminOrders() {
   const [filter, setFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [orders, setOrders] = useState([]);
+  const [disputes, setDisputes] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [ordRes, dispRes] = await Promise.all([
+        apiRequest('/admin/orders'),
+        apiRequest('/admin/disputes'),
+      ]);
+      setOrders(Array.isArray(ordRes) ? ordRes : []);
+      setDisputes(Array.isArray(dispRes) ? dispRes : []);
+    } catch (err) {
+      toast.error(err.message || 'Could not load admin orders');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
 
   const filtered = orders
     .filter(o => filter === 'all' || o.status === filter)
     .filter(o => typeFilter === 'all' || o.orderType === typeFilter)
-    .filter(o => o.productName.toLowerCase().includes(search.toLowerCase()) || o.village.toLowerCase().includes(search.toLowerCase()) || o.id.toLowerCase().includes(search.toLowerCase()));
+    .filter(o =>
+      (o.orderNumber || '').toLowerCase().includes(search.toLowerCase()) ||
+      (o.village || '').toLowerCase().includes(search.toLowerCase()) ||
+      (o.items?.[0]?.productName || '').toLowerCase().includes(search.toLowerCase()),
+    );
+
+  const exportCsv = () => {
+    const header = 'OrderNumber,Type,Village,Supplier,TotalAmount,Savings,Status\n';
+    const rows = filtered
+      .map(o => `${o.orderNumber},${o.orderType},"${o.village}","${o.supplierName}",${o.totalAmount},${o.totalSavings},${o.status}`)
+      .join('\n');
+    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sajhasupply-orders-report.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const resolveDispute = async (id, status) => {
+    try {
+      await apiRequest(`/admin/disputes/${id}`, {
+        method: 'PATCH',
+        body: { status, resolutionNote: `Marked ${status} by administrator` },
+      });
+      toast.success(`Dispute marked ${status}`);
+      loadAll();
+    } catch (err) {
+      toast.error(err.message || 'Could not update dispute');
+    }
+  };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Platform Order Monitoring</h2>
-          <p className="text-sm text-gray-500">Real-time surveillance of collective village requests and fulfillment pipeline</p>
+          <h2 className="text-xl font-bold text-gray-900">Platform Order & Dispute Monitoring</h2>
+          <p className="text-sm text-gray-500">Monitor collective and individual orders and resolve platform disputes</p>
         </div>
-        <button onClick={() => toast.success('Exporting Platform Orders CSV...')} className="btn-secondary text-xs flex items-center gap-1.5 self-start">
-          <Download className="w-3.5 h-3.5" /> Export All Orders
+        <button onClick={exportCsv} className="btn-secondary text-xs flex items-center gap-1.5 self-start">
+          <Download className="w-3.5 h-3.5" /> Export Orders CSV
         </button>
       </div>
 
@@ -31,7 +85,7 @@ export default function AdminOrders() {
           <input
             type="text"
             className="input pl-10"
-            placeholder="Search by order ID, product, or village..."
+            placeholder="Search by order number, product, or village..."
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -44,8 +98,8 @@ export default function AdminOrders() {
         </select>
         <select className="input sm:w-40" value={filter} onChange={e => setFilter(e.target.value)}>
           <option value="all">All Statuses</option>
-          <option value="active">Active</option>
-          <option value="confirmed">Confirmed</option>
+          <option value="pending">Pending</option>
+          <option value="accepted">Accepted</option>
           <option value="processing">Processing</option>
           <option value="dispatched">Dispatched</option>
           <option value="delivered">Delivered</option>
@@ -57,32 +111,29 @@ export default function AdminOrders() {
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Order ID</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Product Details</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Village Hub</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Order</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Product</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Village</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Supplier</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Amount & Savings</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Amount</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Type</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filtered.map(o => (
+              {loading ? (
+                <tr><td colSpan={7} className="py-8 text-center text-xs text-gray-400">Loading orders...</td></tr>
+              ) : filtered.map(o => (
                 <tr key={o.id} className="hover:bg-gray-50/60 transition-colors">
-                  <td className="py-3 px-4 font-mono text-xs text-gray-600">{o.id}</td>
+                  <td className="py-3 px-4 font-mono text-xs text-gray-600">{o.orderNumber}</td>
                   <td className="py-3 px-4">
-                    <div className="font-semibold text-gray-900">{o.productName}</div>
-                    <div className="text-xs text-gray-500">{o.qty} units ({o.productVariant})</div>
+                    <div className="font-semibold text-gray-900">{o.items?.[0]?.productName || 'Order'}</div>
+                    <div className="text-xs text-gray-500">{(o.items || []).reduce((s, i) => s + i.quantity, 0)} units</div>
                   </td>
                   <td className="py-3 px-4 font-medium text-gray-800">{o.village}</td>
                   <td className="py-3 px-4 text-gray-600 text-xs">{o.supplierName}</td>
-                  <td className="py-3 px-4">
-                    <div className="font-bold text-gray-900">₹{o.totalAmount.toLocaleString()}</div>
-                    {o.savings > 0 && <div className="text-xs text-forest-600 font-semibold">Saved ₹{o.savings.toLocaleString()}</div>}
-                  </td>
-                  <td className="py-3 px-4">
-                    <Badge status={o.orderType} label={o.orderType === 'collective' ? '🤝 Collective' : '👤 Individual'} />
-                  </td>
+                  <td className="py-3 px-4 font-bold text-gray-900">₹{o.totalAmount?.toLocaleString()}</td>
+                  <td className="py-3 px-4"><Badge status={o.orderType} /></td>
                   <td className="py-3 px-4"><Badge status={o.status} /></td>
                 </tr>
               ))}
@@ -90,6 +141,28 @@ export default function AdminOrders() {
           </table>
         </div>
       </div>
+
+      {disputes.length > 0 && (
+        <div className="card p-5 space-y-3">
+          <h3 className="font-bold text-gray-900">Complaints & Disputes</h3>
+          {disputes.map(d => (
+            <div key={d.id} className="p-3 bg-page rounded-xl border border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="font-semibold text-sm text-gray-900">{d.subject}</div>
+                <div className="text-xs text-gray-500">{d.userName} ({d.userRole}) — {d.description}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge status={d.status} />
+                {d.status === 'open' && (
+                  <button onClick={() => resolveDispute(d.id, 'resolved')} className="btn-primary text-xs py-1 px-3">
+                    Resolve
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

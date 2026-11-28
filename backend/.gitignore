@@ -13,3 +13,4 @@ npm-debug.log*
 # Build and test output
 dist/
 coverage/
+uploads/

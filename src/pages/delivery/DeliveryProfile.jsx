@@ -14,7 +14,15 @@ export default function DeliveryProfile() {
     vehicleNumber: currentUser?.vehicleNumber || '',
   });
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
-  const save = () => { updateProfile(form); setEditing(false); toast.success('Delivery profile updated!'); };
+  const save = async () => {
+    try {
+      await updateProfile(form);
+      setEditing(false);
+      toast.success('Delivery profile updated!');
+    } catch (err) {
+      toast.error(err.message || 'Failed to update profile');
+    }
+  };
 
   return (
     <div className="max-w-3xl space-y-6">

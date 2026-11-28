@@ -1,28 +1,81 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app.dart';
 import '../../core/api.dart';
+import '../../core/services/supabase_service.dart';
+import '../auth/auth_repository.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void initState() {
     super.initState();
     _go();
   }
 
+  String _routeForRole(String role) => switch (role) {
+    'supplier' => '/supplier',
+    'delivery' => '/delivery',
+    'admin' => '/admin',
+    _ => '/shopkeeper',
+  };
+
   Future<void> _go() async {
     await Future.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
-    final token = await tokenStorage.read(key: 'auth_token');
-    if (mounted) context.go(token == null ? '/login' : '/home');
+
+    final repo = ref.read(authRepositoryProvider);
+    final isLocalDemo = await repo.isLocalDemoSession();
+    if (isLocalDemo) {
+      final cached = await repo.cachedUser();
+      if (cached != null && mounted) {
+        ref.read(currentUserProvider.notifier).state = cached;
+        context.go(_routeForRole(cached.role));
+        return;
+      }
+    }
+
+    final session = SupabaseService.currentSession;
+    final storedToken = await tokenStorage.read(key: 'auth_token');
+    if (session == null && storedToken == null) {
+      if (mounted) context.go('/login');
+      return;
+    }
+
+    try {
+      final user = await repo.me();
+      if (!mounted) return;
+      if (user == null) {
+        context.go('/login');
+      } else {
+        ref.read(currentUserProvider.notifier).state = user;
+        context.go(_routeForRole(user.role));
+      }
+    } on DioException catch (e) {
+      if (!mounted) return;
+      if (e.response == null) {
+        final cached = await repo.cachedUser();
+        if (cached != null && mounted) {
+          ref.read(currentUserProvider.notifier).state = cached;
+          context.go(_routeForRole(cached.role));
+          return;
+        }
+      }
+      await tokenStorage.deleteAll();
+      if (mounted) context.go('/login');
+    } catch (_) {
+      await tokenStorage.deleteAll();
+      if (mounted) context.go('/login');
+    }
   }
 
   @override

@@ -11,9 +11,24 @@ export default function SupplierProfile() {
     email: currentUser?.email || '',
     mobile: currentUser?.mobile || '',
     company: currentUser?.company || '',
+    businessType: currentUser?.businessType || '',
+    address: currentUser?.address || '',
+    village: currentUser?.village || '',
+    district: currentUser?.district || '',
+    state: currentUser?.state || '',
+    pinCode: currentUser?.pinCode || '',
+    gstNumber: currentUser?.gstNumber || '',
   });
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
-  const save = () => { updateProfile(form); setEditing(false); toast.success('Supplier profile updated!'); };
+  const save = async () => {
+    try {
+      await updateProfile(form);
+      setEditing(false);
+      toast.success('Supplier profile updated!');
+    } catch (err) {
+      toast.error(err.message || 'Failed to update profile');
+    }
+  };
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -63,13 +78,20 @@ export default function SupplierProfile() {
         <div className="grid sm:grid-cols-2 gap-4">
           {[
             { key: 'name', label: 'Authorized Representative', icon: Building },
-            { key: 'email', label: 'Corporate Email', icon: Mail },
+            { key: 'email', label: 'Corporate Email', icon: Mail, readOnly: true },
             { key: 'mobile', label: 'Dispatch Desk Phone', icon: Phone },
             { key: 'company', label: 'Enterprise Entity', icon: Building },
+            { key: 'businessType', label: 'Business Type', icon: Building },
+            { key: 'address', label: 'Business Address', icon: MapPin },
+            { key: 'village', label: 'City', icon: MapPin },
+            { key: 'district', label: 'District', icon: MapPin },
+            { key: 'state', label: 'State', icon: MapPin },
+            { key: 'pinCode', label: 'PIN Code', icon: MapPin },
+            { key: 'gstNumber', label: 'GSTIN', icon: Building },
           ].map(f => (
             <div key={f.key}>
               <label className="label">{f.label}</label>
-              {editing
+              {editing && !f.readOnly
                 ? <input className="input text-xs" value={form[f.key]} onChange={e => set(f.key, e.target.value)} />
                 : (
                   <div className="flex items-center gap-2 px-3.5 py-2.5 bg-white/60 rounded-xl border border-white/80 text-xs text-[#17251F] font-medium">

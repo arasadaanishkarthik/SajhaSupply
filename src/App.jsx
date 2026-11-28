@@ -18,10 +18,14 @@ import ContactPage from './pages/public/ContactPage';
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
 import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
+import ResetPasswordPage from './pages/auth/ResetPasswordPage';
+import VerifyEmailPage from './pages/auth/VerifyEmailPage';
+import CompleteProfilePage from './pages/auth/CompleteProfilePage';
 
 // Dashboards
 import ShopkeeperDashboard from './pages/shopkeeper/ShopkeeperDashboard';
 import SupplierDashboard from './pages/supplier/SupplierDashboard';
+import SupplierPendingPage from './pages/supplier/SupplierPendingPage';
 import DeliveryDashboard from './pages/delivery/DeliveryDashboard';
 import AdminDashboard from './pages/admin/AdminDashboard';
 
@@ -68,6 +72,10 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/complete-profile" element={<CompleteProfilePage />} />
+            <Route path="/supplier/pending-verification" element={<SupplierPendingPage />} />
 
             {/* Dashboards */}
             <Route

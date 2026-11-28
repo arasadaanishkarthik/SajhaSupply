@@ -1,35 +1,50 @@
-# SajhaSupply API (Phase 1)
+# SajhaSupply API
 
-Base URL: `http://localhost:5000`. JSON responses use `{ success, message, data }`; errors use `{ success: false, message, errors? }`.
+Base URL: `http://localhost:5000`. JSON responses use `{ success, message, data }`; errors use `{ success: false, message, code?, errors? }`.
 
-## Authentication
+## Authentication (Supabase Auth + MongoDB Profiles)
 
-- `POST /api/auth/register` — `{ name, email, password, phone?, village?, role? }`; password must be at least 8 characters. Returns `{ user, token }`.
-- `POST /api/auth/login` — `{ email, password }`; returns `{ user, token }`.
-- `GET /api/auth/me` — requires `Authorization: Bearer <token>`.
-- `GET /api/auth/admin-only` — requires an admin bearer token.
-- `POST /api/auth/forgot-password` — `{ email }`; sends a one-time recovery link through EmailJS when server mail configuration is present. The response does not disclose whether the account exists.
-- `POST /api/auth/reset-password` — `{ token, password }`; consumes a valid, one-use reset token (password minimum 8 characters).
+All protected API routes validate **Supabase access tokens** via `jose` against Supabase JWKS (`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`), checking signature, issuer (`${SUPABASE_URL}/auth/v1`), audience (`authenticated`), expiration, and subject (`sub` -> `User.supabaseUserId`).
 
-To create an administrator, set `ADMIN_NAME`, `ADMIN_EMAIL`, and a unique
-`ADMIN_PASSWORD` in the local `backend/.env`, then run `npm run create-admin`.
-The script is idempotent for an existing admin account and refuses to promote
-an existing non-admin account. Never commit `backend/.env`.
+- `POST /api/auth/sync-profile` — requires valid Supabase bearer token (`requireSupabaseToken`). Creates or links the MongoDB `User` profile for `supabaseUserId` (blocks `role: 'admin'` self-registration; safely links legacy accounts by verified email while preserving existing roles).
+- `GET /api/auth/me` — requires valid Supabase bearer token + synced active MongoDB profile.
+- `PATCH /api/auth/profile` — updates allowed profile fields and notification preferences.
+- `POST /api/auth/logout` — revokes token `jti` via TTL-indexed `RevokedToken`.
+- `POST /api/auth/push-token` — registers mobile/web push token.
+- `GET /api/auth/demo-accounts` — lists Supabase Demo Mode account metadata when `ENABLE_DEMO_ACCOUNTS=true` and `NODE_ENV !== 'production'` (never returns passwords).
+- `GET /api/auth/admin-only` — verifies MongoDB `role === 'admin'` enforcement.
 
-## Products
+## Products & Marketplace
 
-- `GET /api/products` — optional `search`, `category` (category id), and `sort` (`price-asc`, `price-desc`, `rating`). Returns catalog fields compatible with the current website (`id`, `unitPrice`, `bulkPrice`, `minBulkQty`, `stock`) and database fields.
-- `GET /api/products/:id` — accepts MongoDB id or returns 404 for invalid ids. Legacy mock ids are returned for compatibility in list data; details should use the database `_id`.
+- `GET /api/products`, `GET /api/products/suppliers`, `GET /api/products/:id`
+- `POST /api/products`, `PATCH /api/products/:id`, `DELETE /api/products/:id`, `POST /api/products/upload-image` (Multer `/uploads/products/...`)
+- `GET /api/products/:id/reviews`, `POST /api/products/:id/reviews`
 
 ## Cart
 
-All cart routes require a bearer token. The server derives the user from the token and calculates prices from stored products.
+- `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/:id`, `DELETE /api/cart/items/:id`, `DELETE /api/cart`, `POST /api/cart/validate`
 
-- `GET /api/cart`
-- `POST /api/cart/items` — `{ productId, quantity }` (product id may be legacy mock id or MongoDB id).
-- `PATCH /api/cart/items/:id` — `:id` is the returned `itemId`; body `{ quantity }`.
-- `DELETE /api/cart/items/:id`
+## Collective Group Buying
 
-## Local configuration
+- `GET /api/group-orders`, `GET /api/group-orders/:id`
+- `POST /api/group-orders`, `POST /api/group-orders/:id/join`, `POST /api/group-orders/:id/withdraw`, `POST /api/group-orders/:id/cancel`
+- `POST /api/group-orders/:id/supplier-action` (`accept` locks price, reserves stock, creates `Order` + `Invoice` + `Delivery`; `reject`; `processing`)
 
-Copy `.env.example` to `.env`, set `JWT_SECRET` and `MONGODB_URI`, then run `npm install`, `npm run seed`, and `npm run dev` in `backend/`. For Atlas, use the Atlas connection URI. Never expose `.env` to client apps.
+## Orders, Invoices & Deliveries
+
+- `POST /api/orders/checkout`, `GET /api/orders`, `GET /api/orders/:id`, `POST /api/orders/:id/cancel`, `POST /api/orders/:id/supplier-action`, `GET /api/orders/:id/invoice`
+- `GET /api/deliveries`, `GET /api/deliveries/partners`, `POST /api/deliveries/:id/assign`, `POST /api/deliveries/:id/respond`, `PATCH /api/deliveries/:id/status`, `POST /api/deliveries/:id/proof`
+
+## Notifications & Admin
+
+- `GET /api/notifications`, `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`, `PATCH /api/notifications/preferences`
+- `GET /api/notifications/disputes`, `POST /api/notifications/disputes`
+- `GET /api/admin/overview`, `GET /api/admin/users`, `PATCH /api/admin/users/:id/verify`, `PATCH /api/admin/users/:id/suspend`, `GET /api/admin/products`, `PATCH /api/admin/products/:id/moderate`, `GET /api/admin/orders`, `GET /api/admin/group-orders`, `GET /api/admin/disputes`, `PATCH /api/admin/disputes/:id`, `GET /api/admin/settings`, `PUT /api/admin/settings`
+
+## Scripts
+
+- `npm run seed` — seed real catalog products (`isDemo: false`)
+- `npm run seed:demo` — repeatable demo MongoDB seed (`ENABLE_DEMO_ACCOUNTS=true`, non-production only)
+- `npm run seed:supabase-demo` — provision & link real Supabase Auth demo users (requires server-only `SUPABASE_SECRET_KEY`)
+- `npm run link-admin` — link an existing or new admin account to a Supabase UID (`ADMIN_EMAIL` + `ADMIN_SUPABASE_UID`)
+- `npm test` — run backend integration tests (`mongodb-memory-server` + RS256 `jose` JWT verification)

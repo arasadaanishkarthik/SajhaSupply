@@ -1,44 +1,435 @@
-import { createContext, useContext, useState, useEffect } from 'react';
-import { users } from '../data/users';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { apiRequest, LOCAL_DEMO_USER_KEY, onAuthExpired } from '../lib/api';
+import { getAuthRedirectUrl, supabase } from '../lib/supabase';
+import { users as localDemoUsers } from '../data/users';
 
 const AuthContext = createContext(null);
+const USER_CACHE_KEY = 'sajha_user';
+const PENDING_ONBOARDING_KEY = 'sajha_pending_onboarding';
+const OAUTH_PROGRESS_KEY = 'sajha_oauth_in_progress';
+
+export function getPostAuthRoute(user) {
+  if (!user) return '/login';
+  if (user.isLocalDemo) {
+    return `/dashboard/${user.role || 'shopkeeper'}/overview`;
+  }
+  if (!user.profileCompleted || !user.role) {
+    return '/complete-profile';
+  }
+  if (
+    user.role === 'supplier' &&
+    (user.accountStatus === 'pending' ||
+      user.accountStatus === 'pending_verification' ||
+      user.accountStatus === 'rejected' ||
+      user.verificationStatus !== 'verified')
+  ) {
+    return '/supplier/pending-verification';
+  }
+  return `/dashboard/${user.role}/overview`;
+}
 
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authMode, setAuthMode] = useState('none'); // 'supabase' | 'local_demo' | 'none'
+  const [supabaseDemoAccounts, setSupabaseDemoAccounts] = useState([]);
+  const [supabaseDemoEnabled, setSupabaseDemoEnabled] = useState(false);
+  const navigate = useNavigate();
+  const inFlightSyncRef = useRef({ token: null, promise: null });
 
-  useEffect(() => {
-    const stored = localStorage.getItem('sajha_user');
-    if (stored) {
-      try { setCurrentUser(JSON.parse(stored)); } catch { localStorage.removeItem('sajha_user'); }
+  const persistUser = useCallback((user, mode = 'none') => {
+    setCurrentUser(user);
+    setAuthMode(user ? mode : 'none');
+    if (user && mode === 'supabase') {
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      localStorage.removeItem(LOCAL_DEMO_USER_KEY);
+    } else if (user && mode === 'local_demo') {
+      localStorage.setItem(LOCAL_DEMO_USER_KEY, JSON.stringify(user));
+      localStorage.removeItem(USER_CACHE_KEY);
+    } else {
+      localStorage.removeItem(USER_CACHE_KEY);
+      localStorage.removeItem(LOCAL_DEMO_USER_KEY);
     }
-    setIsLoading(false);
   }, []);
 
-  const login = (email, password) => {
-    const user = users.find(u => u.email === email && u.password === password);
-    if (user) {
-      const { password: _, ...safeUser } = user;
-      setCurrentUser(safeUser);
-      localStorage.setItem('sajha_user', JSON.stringify(safeUser));
-      return { success: true, user: safeUser };
+  const syncMongoProfile = useCallback(async (session, onboardingOverride = null) => {
+    if (!session?.access_token) return null;
+
+    if (!onboardingOverride && inFlightSyncRef.current.token === session.access_token && inFlightSyncRef.current.promise) {
+      return inFlightSyncRef.current.promise;
     }
-    return { success: false, error: 'Invalid email or password' };
+
+    let pending = onboardingOverride;
+    if (!pending) {
+      try {
+        pending = JSON.parse(localStorage.getItem(PENDING_ONBOARDING_KEY) || 'null');
+      } catch {
+        pending = null;
+      }
+    }
+
+    const syncPayload = pending && typeof pending === 'object' ? pending : {};
+    const promise = apiRequest('/auth/sync-profile', {
+      method: 'POST',
+      tokenOverride: session.access_token,
+      body: syncPayload,
+    })
+      .then((res) => {
+        localStorage.removeItem(PENDING_ONBOARDING_KEY);
+        const profile = { ...res.user, isLocalDemo: false };
+        persistUser(profile, 'supabase');
+        return profile;
+      })
+      .finally(() => {
+        if (inFlightSyncRef.current.token === session.access_token) {
+          inFlightSyncRef.current = { token: null, promise: null };
+        }
+      });
+
+    if (!onboardingOverride) {
+      inFlightSyncRef.current = { token: session.access_token, promise };
+    }
+    return promise;
+  }, [persistUser]);
+
+  const handleOAuthPostSyncRedirect = useCallback((profile) => {
+    if (!profile) return;
+    const oauthInProgress = sessionStorage.getItem(OAUTH_PROGRESS_KEY) === '1';
+    const hasOAuthCode = new URLSearchParams(window.location.search).has('code');
+    if (oauthInProgress || hasOAuthCode) {
+      sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
+      if (hasOAuthCode) {
+        const cleanUrl = `${window.location.pathname}${window.location.hash || '#/login'}`;
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+      navigate(getPostAuthRoute(profile), { replace: true });
+    }
+  }, [navigate]);
+
+  const refreshMe = useCallback(async () => {
+    const localStored = localStorage.getItem(LOCAL_DEMO_USER_KEY);
+    if (localStored) {
+      try {
+        const parsed = JSON.parse(localStored);
+        persistUser({ ...parsed, isLocalDemo: true }, 'local_demo');
+        setIsLoading(false);
+        return parsed;
+      } catch {
+        localStorage.removeItem(LOCAL_DEMO_USER_KEY);
+      }
+    }
+
+    const { data } = await supabase.auth.getSession();
+    const session = data?.session;
+    if (!session) {
+      persistUser(null, 'none');
+      setIsLoading(false);
+      return null;
+    }
+
+    try {
+      const user = await apiRequest('/auth/me', { tokenOverride: session.access_token });
+      const hydrated = { ...user, isLocalDemo: false };
+      persistUser(hydrated, 'supabase');
+      handleOAuthPostSyncRedirect(hydrated);
+      return hydrated;
+    } catch (err) {
+      if (err?.code === 'PROFILE_NOT_SYNCED') {
+        try {
+          const synced = await syncMongoProfile(session);
+          handleOAuthPostSyncRedirect(synced);
+          return synced;
+        } catch {
+          persistUser(null, 'none');
+          return null;
+        }
+      }
+      persistUser(null, 'none');
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [persistUser, syncMongoProfile, handleOAuthPostSyncRedirect]);
+
+  const loadSupabaseDemoAccounts = useCallback(async () => {
+    if (import.meta.env.VITE_ENABLE_SUPABASE_DEMO !== 'true') {
+      setSupabaseDemoEnabled(false);
+      setSupabaseDemoAccounts([]);
+      return;
+    }
+    try {
+      const res = await apiRequest('/auth/demo-accounts', { auth: false });
+      setSupabaseDemoEnabled(Boolean(res?.enabled));
+      setSupabaseDemoAccounts(res?.accounts || []);
+    } catch {
+      setSupabaseDemoEnabled(false);
+      setSupabaseDemoAccounts([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshMe();
+    loadSupabaseDemoAccounts();
+
+    const { data: subscription } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        navigate('/reset-password');
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
+        if (!localStorage.getItem(LOCAL_DEMO_USER_KEY)) {
+          persistUser(null, 'none');
+        }
+        return;
+      }
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') && session) {
+        if (localStorage.getItem(LOCAL_DEMO_USER_KEY)) return;
+        try {
+          const profile = await syncMongoProfile(session);
+          if (event === 'SIGNED_IN') {
+            handleOAuthPostSyncRedirect(profile);
+          }
+        } catch {
+          // Handled on explicit login/onboarding flow
+        }
+      }
+    });
+
+    const unsubExpired = onAuthExpired(() => {
+      if (!localStorage.getItem(LOCAL_DEMO_USER_KEY)) {
+        persistUser(null, 'none');
+      }
+    });
+
+    return () => {
+      subscription?.subscription?.unsubscribe();
+      unsubExpired();
+    };
+  }, [refreshMe, loadSupabaseDemoAccounts, navigate, persistUser, syncMongoProfile, handleOAuthPostSyncRedirect]);
+
+  // Real Supabase Email/Password Login
+  const login = async (email, password) => {
+    localStorage.removeItem(LOCAL_DEMO_USER_KEY);
+    localStorage.removeItem(PENDING_ONBOARDING_KEY);
+    sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      return { success: false, error: error.message || 'Invalid email or password' };
+    }
+    try {
+      const user = await syncMongoProfile(data.session);
+      return { success: true, user };
+    } catch (syncErr) {
+      await supabase.auth.signOut();
+      return { success: false, error: syncErr.message || 'Could not load SajhaSupply profile' };
+    }
   };
 
-  const logout = () => {
-    setCurrentUser(null);
-    localStorage.removeItem('sajha_user');
+  // Preserved Local Demo Mode (Offline/Mock Backup — never accepted as real auth by backend APIs)
+  const localDemoLogin = (email, password) => {
+    const matched = localDemoUsers.find(
+      (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password === password,
+    );
+    if (!matched) {
+      return { success: false, error: 'Invalid local demo credentials' };
+    }
+    const { password: _pw, ...safeUser } = matched;
+    const demoProfile = {
+      ...safeUser,
+      isLocalDemo: true,
+      isDemo: true,
+      isEmailVerified: true,
+      profileCompleted: true,
+    };
+    persistUser(demoProfile, 'local_demo');
+    return { success: true, user: demoProfile };
   };
 
-  const updateProfile = (data) => {
-    const updated = { ...currentUser, ...data };
-    setCurrentUser(updated);
-    localStorage.setItem('sajha_user', JSON.stringify(updated));
+  // Google OAuth via Supabase (never auto-assigns shopkeeper; first-time users route to /complete-profile)
+  const loginWithGoogle = async () => {
+    localStorage.removeItem(LOCAL_DEMO_USER_KEY);
+    localStorage.removeItem(PENDING_ONBOARDING_KEY);
+    sessionStorage.setItem(OAUTH_PROGRESS_KEY, '1');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: getAuthRedirectUrl('/login'),
+      },
+    });
+    if (error) {
+      sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  };
+
+  const register = async (payload) => {
+    localStorage.removeItem(LOCAL_DEMO_USER_KEY);
+    sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
+    const safeRole = ['shopkeeper', 'supplier'].includes(payload.role) ? payload.role : 'shopkeeper';
+    const onboarding = {
+      name: payload.name,
+      phone: payload.mobile || payload.phone || '',
+      village: payload.village || '',
+      district: payload.district || '',
+      state: payload.state || '',
+      shopName: payload.shopName || '',
+      company: payload.company || '',
+      role: safeRole,
+    };
+    localStorage.setItem(PENDING_ONBOARDING_KEY, JSON.stringify(onboarding));
+
+    const { data, error } = await supabase.auth.signUp({
+      email: payload.email.trim(),
+      password: payload.password,
+      options: {
+        emailRedirectTo: getAuthRedirectUrl('/login'),
+        data: {
+          full_name: payload.name,
+          requested_role: safeRole,
+        },
+      },
+    });
+
+    if (error) {
+      return { success: false, error: error.message || 'Registration failed' };
+    }
+
+    if (data.session) {
+      try {
+        const user = await syncMongoProfile(data.session, onboarding);
+        return { success: true, user, emailConfirmationRequired: false };
+      } catch (syncErr) {
+        return { success: false, error: syncErr.message || 'Profile creation failed' };
+      }
+    }
+
+    return {
+      success: true,
+      user: null,
+      emailConfirmationRequired: true,
+    };
+  };
+
+  const completeProfile = async (payload) => {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) {
+      throw new Error('Authentication session expired. Please sign in with Google again.');
+    }
+    const res = await apiRequest('/auth/complete-profile', {
+      method: 'POST',
+      tokenOverride: token,
+      body: payload,
+    });
+    const hydrated = { ...res.user, isLocalDemo: false };
+    persistUser(hydrated, 'supabase');
+    return hydrated;
+  };
+
+  const uploadOnboardingFile = async (file, kind = 'profile_photo') => {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) {
+      throw new Error('Authentication session expired. Please sign in again.');
+    }
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('kind', kind);
+    return apiRequest('/auth/onboarding-upload', {
+      method: 'POST',
+      tokenOverride: token,
+      formData,
+    });
+  };
+
+  const logout = async () => {
+    sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
+    localStorage.removeItem(PENDING_ONBOARDING_KEY);
+    if (authMode === 'local_demo') {
+      persistUser(null, 'none');
+      return;
+    }
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.access_token) {
+        await apiRequest('/auth/logout', { method: 'POST', tokenOverride: data.session.access_token });
+      }
+    } catch {
+      // Proceed with local signOut even if offline
+    } finally {
+      await supabase.auth.signOut().catch(() => {});
+      persistUser(null, 'none');
+    }
+  };
+
+  const updateProfile = async (payload) => {
+    if (authMode === 'local_demo') {
+      const updated = { ...currentUser, ...payload, isLocalDemo: true };
+      persistUser(updated, 'local_demo');
+      return updated;
+    }
+    const updated = await apiRequest('/auth/profile', {
+      method: 'PATCH',
+      body: payload,
+    });
+    const hydrated = { ...updated, isLocalDemo: false };
+    persistUser(hydrated, 'supabase');
+    return hydrated;
+  };
+
+  const resendVerification = async () => {
+    if (!currentUser?.email) return { sent: false };
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: currentUser.email,
+      options: { emailRedirectTo: getAuthRedirectUrl('/login') },
+    });
+    if (error) throw new Error(error.message);
+    return { sent: true };
+  };
+
+  const sendPasswordReset = async (email) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: getAuthRedirectUrl('/reset-password'),
+    });
+    if (error) throw new Error(error.message);
+    return { sent: true };
+  };
+
+  const updatePassword = async (newPassword) => {
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw new Error(error.message);
+    return { updated: true };
   };
 
   return (
-    <AuthContext.Provider value={{ currentUser, login, logout, updateProfile, isLoading }}>
+    <AuthContext.Provider
+      value={{
+        currentUser,
+        authMode,
+        isLoading,
+        supabaseDemoEnabled,
+        supabaseDemoAccounts,
+        login,
+        localDemoLogin,
+        loginWithGoogle,
+        register,
+        completeProfile,
+        uploadOnboardingFile,
+        logout,
+        updateProfile,
+        refreshMe,
+        resendVerification,
+        sendPasswordReset,
+        updatePassword,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Leaf, Bell, LogOut, ChevronDown, User, Sparkles, SwitchCamera } from 'lucide-react';
+import { Leaf, Bell, LogOut, ChevronDown, User, Sparkles, CheckCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { demoCredentials } from '../../data/users';
+import { apiRequest } from '../../lib/api';
 import { toast } from 'sonner';
 
 const roleLabels = {
@@ -21,37 +22,75 @@ const roleColors = {
 };
 
 export default function DashboardNavbar({ tabs, basePath }) {
-  const { currentUser, logout, login } = useAuth();
+  const { currentUser, authMode, logout, localDemoLogin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [showDropdown, setShowDropdown] = useState(false);
   const [showRoleSwitcher, setShowRoleSwitcher] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
-  const handleLogout = () => {
-    logout();
+  const loadNotifications = useCallback(async () => {
+    if (!currentUser || authMode !== 'supabase') return;
+    try {
+      const res = await apiRequest('/notifications');
+      setNotifications(res?.items || []);
+      setUnreadCount(res?.unreadCount || 0);
+    } catch {
+      // Ignore notification fetch failure
+    }
+  }, [currentUser, authMode]);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications]);
+
+  const markRead = async (id) => {
+    try {
+      await apiRequest(`/notifications/${id}/read`, { method: 'PATCH' });
+      loadNotifications();
+    } catch {
+      // Ignore
+    }
+  };
+
+  const markAllRead = async () => {
+    try {
+      await apiRequest('/notifications/read-all', { method: 'PATCH' });
+      loadNotifications();
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
     navigate('/');
   };
 
-  const switchRole = (cred) => {
-    login(cred.email, cred.password);
+  const switchLocalDemoRole = (cred) => {
+    const result = localDemoLogin(cred.email, cred.password);
     setShowRoleSwitcher(false);
-    toast.success(`Switched role to ${cred.label}`);
+    if (!result.success) {
+      toast.error(result.error || 'Could not switch local demo role');
+      return;
+    }
+    toast.success(`Switched Local Demo role to ${cred.label}`);
     const paths = {
       shopkeeper: '/dashboard/shopkeeper/overview',
       supplier: '/dashboard/supplier/overview',
       delivery: '/dashboard/delivery/overview',
-      admin: '/dashboard/admin/overview'
+      admin: '/dashboard/admin/overview',
     };
     navigate(paths[cred.role]);
   };
 
   return (
     <div className="fixed top-0 left-0 right-0 z-50">
-      {/* Top Glass Navbar */}
       <div className="glass-nav">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-15 py-3">
-            {/* Logo */}
             <Link to="/" className="flex items-center gap-2.5 group">
               <div className="w-8 h-8 bg-forest-600 rounded-xl flex items-center justify-center shadow-md shadow-forest-600/20 group-hover:bg-forest-700 transition-all">
                 <Leaf className="w-4 h-4 text-white" />
@@ -61,61 +100,124 @@ export default function DashboardNavbar({ tabs, basePath }) {
               </span>
             </Link>
 
-            {/* Dashboard Role Indicator Pill */}
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-[#17251F] bg-white/70 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/80 shadow-xs flex items-center gap-1.5">
                 <span className={`w-2 h-2 rounded-full ${roleColors[currentUser?.role]?.split(' ')[0] || 'bg-forest-600'}`} />
                 {roleLabels[currentUser?.role] || 'User'} Dashboard
               </span>
+              {currentUser?.isLocalDemo && (
+                <span className="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                  Local Demo Backup
+                </span>
+              )}
+              {!currentUser?.isLocalDemo && currentUser?.isDemo && (
+                <span className="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-forest-100 text-forest-800 border border-forest-200">
+                  Supabase Demo
+                </span>
+              )}
             </div>
 
-            {/* Right Controls */}
             <div className="flex items-center gap-2">
-              {/* Quick Role Switcher Button */}
-              <div className="relative">
-                <button
-                  onClick={() => setShowRoleSwitcher(v => !v)}
-                  className="flex items-center gap-1.5 text-xs font-semibold text-forest-700 bg-forest-50/80 hover:bg-forest-100/90 border border-forest-200/60 px-2.5 py-1.5 rounded-xl transition-all"
-                  title="Switch Demo Role"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="hidden md:inline">Switch Role</span>
-                </button>
+              {authMode === 'supabase' && (
+                <div className="relative">
+                  <button
+                    onClick={() => { setShowNotifications(v => !v); if (!showNotifications) loadNotifications(); }}
+                    className="relative p-2 rounded-xl hover:bg-white/60 transition-colors text-[#17251F]"
+                    title="Notifications"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+                  <AnimatePresence>
+                    {showNotifications && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6, scale: 0.95 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.95 }}
+                        className="absolute right-0 mt-2 w-80 glass-card p-3 shadow-xl z-50 border border-white/80"
+                      >
+                        <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
+                          <span className="text-xs font-bold text-[#17251F]">Notifications ({unreadCount} unread)</span>
+                          {unreadCount > 0 && (
+                            <button onClick={markAllRead} className="text-[11px] font-semibold text-forest-700 flex items-center gap-1 hover:underline">
+                              <CheckCheck className="w-3 h-3" /> Mark all read
+                            </button>
+                          )}
+                        </div>
+                        <div className="max-h-72 overflow-y-auto space-y-2">
+                          {notifications.length === 0 ? (
+                            <div className="text-xs text-[#64746B] py-4 text-center">No notifications yet.</div>
+                          ) : (
+                            notifications.slice(0, 12).map(n => (
+                              <button
+                                key={n.id}
+                                onClick={() => markRead(n.id)}
+                                className={`w-full text-left p-2.5 rounded-xl border text-xs transition-colors ${
+                                  n.isRead ? 'bg-white/40 border-white/60 text-[#64746B]' : 'bg-forest-50/80 border-forest-200 text-[#17251F]'
+                                }`}
+                              >
+                                <div className="font-bold">{n.title}</div>
+                                <div className="text-[11px] mt-0.5">{n.message}</div>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )}
 
-                <AnimatePresence>
-                  {showRoleSwitcher && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -6, scale: 0.95 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                      className="absolute right-0 mt-2 w-56 glass-card p-2 shadow-xl z-50 border border-white/80 space-y-1"
-                    >
-                      <div className="text-[11px] font-bold text-[#64746B] px-2.5 py-1 uppercase tracking-wider">
-                        Switch Active Role
-                      </div>
-                      {demoCredentials.map(cred => (
-                        <button
-                          key={cred.role}
-                          onClick={() => switchRole(cred)}
-                          className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-left transition-colors ${
-                            currentUser?.role === cred.role
-                              ? 'bg-forest-50 text-forest-800 font-bold'
-                              : 'text-[#17251F] hover:bg-white/80'
-                          }`}
-                        >
-                          <span className="text-base">{cred.icon}</span>
-                          <div className="flex-1 min-w-0">
-                            <div className="font-semibold truncate">{cred.label}</div>
-                            <div className="text-[10px] text-[#64746B] truncate">{cred.name}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
+              {/* Preserved Switch Role for Local Demo Mode sessions only */}
+              {currentUser?.isLocalDemo && (
+                <div className="relative">
+                  <button
+                    onClick={() => setShowRoleSwitcher(v => !v)}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-forest-700 bg-forest-50/80 hover:bg-forest-100/90 border border-forest-200/60 px-2.5 py-1.5 rounded-xl transition-all"
+                    title="Switch Local Demo Role"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span className="hidden md:inline">Switch Role</span>
+                  </button>
 
-              {/* User Dropdown */}
+                  <AnimatePresence>
+                    {showRoleSwitcher && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6, scale: 0.95 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.95 }}
+                        className="absolute right-0 mt-2 w-56 glass-card p-2 shadow-xl z-50 border border-white/80 space-y-1"
+                      >
+                        <div className="text-[11px] font-bold text-[#64746B] px-2.5 py-1 uppercase tracking-wider">
+                          Switch Local Demo Role
+                        </div>
+                        {demoCredentials.map(cred => (
+                          <button
+                            key={cred.role}
+                            onClick={() => switchLocalDemoRole(cred)}
+                            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-left transition-colors ${
+                              currentUser?.role === cred.role
+                                ? 'bg-forest-50 text-forest-800 font-bold'
+                                : 'text-[#17251F] hover:bg-white/80'
+                            }`}
+                          >
+                            <span className="text-base">{cred.icon}</span>
+                            <div className="flex-1 min-w-0">
+                              <div className="font-semibold truncate">{cred.label}</div>
+                              <div className="text-[10px] text-[#64746B] truncate">{cred.name}</div>
+                            </div>
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )}
+
               <div className="relative">
                 <button
                   onClick={() => setShowDropdown(v => !v)}
@@ -161,7 +263,6 @@ export default function DashboardNavbar({ tabs, basePath }) {
         </div>
       </div>
 
-      {/* Horizontal Tabs Row with Glass Surface */}
       <div className="glass-tabs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex overflow-x-auto scrollbar-hide py-1">

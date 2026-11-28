@@ -1,29 +1,37 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Leaf, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiRequest } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
 
 export default function ResetPasswordPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const location = useLocation();
+  const { updatePassword } = useAuth();
   const navigate = useNavigate();
-  const token = new URLSearchParams(location.search).get('token') || '';
 
   const submit = async (event) => {
     event.preventDefault();
     if (loading) return;
-    if (password !== confirmPassword) { toast.error('Passwords do not match.'); return; }
+    if (password.length < 8) {
+      toast.error('Password must be at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      toast.error('Passwords do not match.');
+      return;
+    }
     setLoading(true);
     try {
-      await apiRequest('/auth/reset-password', { method: 'POST', auth: false, body: { token, password } });
+      await updatePassword(password);
       toast.success('Password updated. You can now sign in.');
       navigate('/login');
     } catch (error) {
-      toast.error(error.message || 'Could not reset your password. Request a new recovery link.');
-    } finally { setLoading(false); }
+      toast.error(error.message || 'Could not reset password. Request a new recovery link.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -36,17 +44,23 @@ export default function ResetPasswordPage() {
         </Link>
         <div className="glass-card p-8 border border-white/80 shadow-2xl">
           <h1 className="text-2xl font-bold text-[#17251F] mb-1 tracking-tight">Choose a new password</h1>
-          <p className="text-[#64746B] text-xs mb-6">Use at least 8 characters. Recovery links expire after 30 minutes.</p>
-          {!token ? <p className="text-sm text-red-700">This recovery link is missing its token. Request a new link.</p> : (
-            <form onSubmit={submit} className="space-y-4">
-              <div><label className="label">New Password</label><input type="password" className="input" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} required /></div>
-              <div><label className="label">Confirm Password</label><input type="password" className="input" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} minLength={8} required /></div>
-              <button type="submit" disabled={loading} className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-xs shadow-md disabled:opacity-60">
-                {loading ? <div className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" /> : <>Update Password <ArrowRight className="w-4 h-4" /></>}
-              </button>
-            </form>
-          )}
-          <p className="text-center text-xs text-[#64746B] mt-6"><Link to="/forgot-password" className="text-forest-700 font-bold hover:underline">Request another recovery link</Link></p>
+          <p className="text-[#64746B] text-xs mb-6">Use at least 8 characters to update your Supabase account password.</p>
+          <form onSubmit={submit} className="space-y-4">
+            <div>
+              <label className="label">New Password</label>
+              <input type="password" className="input" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} required />
+            </div>
+            <div>
+              <label className="label">Confirm Password</label>
+              <input type="password" className="input" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} minLength={8} required />
+            </div>
+            <button type="submit" disabled={loading} className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-xs shadow-md disabled:opacity-60">
+              {loading ? <div className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" /> : <>Update Password <ArrowRight className="w-4 h-4" /></>}
+            </button>
+          </form>
+          <p className="text-center text-xs text-[#64746B] mt-6">
+            <Link to="/forgot-password" className="text-forest-700 font-bold hover:underline">Request another recovery link</Link>
+          </p>
         </div>
       </div>
     </div>

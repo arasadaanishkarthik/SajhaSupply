@@ -1,23 +1,61 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Footer from '../../components/layout/Footer';
-import { products, categories } from '../../data/products';
+import { categories } from '../../data/products';
+import { useProducts } from '../../hooks/useProducts';
 import { useCart } from '../../context/CartContext';
-import { SearchBar } from '../../components/common/UIComponents';
+import { useAuth } from '../../context/AuthContext';
+import { resolveMediaUrl } from '../../lib/api';
+import { SearchBar, Modal } from '../../components/common/UIComponents';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShoppingCart, Star, Package, X, Check, Eye } from 'lucide-react';
-import { Modal } from '../../components/common/UIComponents';
+import { ShoppingCart, X, Eye, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function ExplorePage() {
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('all');
+  const [villageFilter, setVillageFilter] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
   const [detailProduct, setDetailProduct] = useState(null);
-  const { addToCart, cart, removeFromCart, updateQty, totalItems, totalAmount } = useCart();
+  const [checkingOut, setCheckingOut] = useState(false);
+  const { products, loading } = useProducts();
+  const { currentUser } = useAuth();
+  const { addToCart, cart, removeFromCart, updateQty, totalItems, totalAmount, totalSavings, checkout } = useCart();
+  const navigate = useNavigate();
 
   const filtered = products
     .filter(p => cat === 'all' || p.categoryId === cat)
+    .filter(p => !villageFilter || `${p.location || ''} ${(p.serviceVillages || []).join(' ')}`.toLowerCase().includes(villageFilter.toLowerCase()))
     .filter(p => p.name.toLowerCase().includes(search.toLowerCase()) || p.category.toLowerCase().includes(search.toLowerCase()));
+
+  const handleAdd = async (p) => {
+    try {
+      await addToCart(p, 1);
+      toast.success(`Added ${p.name} to cart`);
+    } catch (err) {
+      toast.error(err.message || 'Could not add item to cart');
+    }
+  };
+
+  const handleCheckout = async () => {
+    if (!currentUser) {
+      toast.info('Please sign in as a shopkeeper to complete checkout');
+      setCartOpen(false);
+      navigate('/login');
+      return;
+    }
+    setCheckingOut(true);
+    try {
+      const res = await checkout({ deliveryMode: 'individual' });
+      toast.success(`Order placed! ${res?.orders?.length || 1} order(s) created.`);
+      setCartOpen(false);
+      if (currentUser.role === 'shopkeeper') navigate('/dashboard/shopkeeper/tracking');
+    } catch (err) {
+      toast.error(err.message || 'Checkout failed');
+    } finally {
+      setCheckingOut(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F8FAF8] relative overflow-hidden">
@@ -26,7 +64,6 @@ export default function ExplorePage() {
 
       <div className="relative z-10 pt-28 pb-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
               <span className="badge bg-forest-100/80 text-forest-800 border border-forest-200 mb-2">
@@ -47,12 +84,22 @@ export default function ExplorePage() {
             )}
           </div>
 
-          {/* Search bar */}
-          <div className="mb-5">
-            <SearchBar value={search} onChange={setSearch} placeholder="Search products by brand, commodity name, or category..." />
+          <div className="grid sm:grid-cols-4 gap-3 mb-5">
+            <div className="sm:col-span-3">
+              <SearchBar value={search} onChange={setSearch} placeholder="Search products by brand, commodity name, or category..." />
+            </div>
+            <div className="relative">
+              <input
+                type="text"
+                value={villageFilter}
+                onChange={e => setVillageFilter(e.target.value)}
+                placeholder="Filter by village/hub..."
+                className="input pl-9 text-xs"
+              />
+              <MapPin className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
 
-          {/* Categories Horizontal Pills */}
           <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-2 mb-6">
             {categories.map(c => (
               <button
@@ -69,71 +116,73 @@ export default function ExplorePage() {
             ))}
           </div>
 
-          {/* Product Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-            {filtered.map((p, i) => (
-              <motion.div
-                key={p.id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.02 }}
-                whileHover={{ y: -3 }}
-                className="glass-card overflow-hidden group flex flex-col justify-between"
-              >
-                <div className="relative h-36 bg-gray-100/50 overflow-hidden">
-                  <img
-                    src={p.image}
-                    alt={p.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    onError={e => { e.target.src = `https://placehold.co/300x200/E8F2EA/174C38?text=${encodeURIComponent(p.name[0])}`; }}
-                  />
-                  <button
-                    onClick={() => setDetailProduct(p)}
-                    className="absolute top-2 right-2 p-1.5 bg-white/80 backdrop-blur-sm rounded-lg opacity-0 group-hover:opacity-100 transition-opacity text-gray-700 hover:text-forest-700 shadow-xs"
-                    title="Quick Details"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="p-3.5 flex flex-col justify-between flex-1">
-                  <div>
-                    <div className="text-[11px] font-medium text-[#64746B] mb-0.5">{p.category}</div>
-                    <div className="font-bold text-[#17251F] text-sm leading-snug line-clamp-1">{p.name}</div>
-                    <div className="text-xs text-[#64746B] mt-0.5 mb-2">{p.variant} · {p.supplier}</div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <div>
-                        <div className="text-xs text-gray-400 line-through">₹{p.unitPrice}</div>
-                        <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-forest-600">bulk</span></div>
-                      </div>
-                      <div className="text-[11px] font-bold text-amber-600 bg-amber-50/80 px-2 py-0.5 rounded-md border border-amber-100">
-                        Save ₹{p.unitPrice - p.bulkPrice}
-                      </div>
-                    </div>
-
+          {loading ? (
+            <div className="py-12 text-center text-sm text-[#64746B]">Loading catalog...</div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+              {filtered.map((p, i) => (
+                <motion.div
+                  key={p.id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.02 }}
+                  whileHover={{ y: -3 }}
+                  className="glass-card overflow-hidden group flex flex-col justify-between"
+                >
+                  <div className="relative h-36 bg-gray-100/50 overflow-hidden">
+                    <img
+                      src={resolveMediaUrl(p.image)}
+                      alt={p.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      onError={e => { e.target.src = `https://placehold.co/300x200/E8F2EA/174C38?text=${encodeURIComponent(p.name[0])}`; }}
+                    />
                     <button
-                      onClick={() => { addToCart(p, 1); toast.success(`Added ${p.name} to cart`); }}
-                      className="btn-primary w-full flex items-center justify-center gap-1.5 py-2 text-xs"
+                      onClick={() => setDetailProduct(p)}
+                      className="absolute top-2 right-2 p-1.5 bg-white/80 backdrop-blur-sm rounded-lg opacity-0 group-hover:opacity-100 transition-opacity text-gray-700 hover:text-forest-700 shadow-xs"
+                      title="Quick Details"
                     >
-                      <ShoppingCart className="w-3 h-3" /> Add to Cart
+                      <Eye className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                </div>
-              </motion.div>
-            ))}
-          </div>
+                  <div className="p-3.5 flex flex-col justify-between flex-1">
+                    <div>
+                      <div className="text-[11px] font-medium text-[#64746B] mb-0.5">{p.category}</div>
+                      <div className="font-bold text-[#17251F] text-sm leading-snug line-clamp-1">{p.name}</div>
+                      <div className="text-xs text-[#64746B] mt-0.5 mb-2">{p.variant} · {p.supplier}</div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <div>
+                          <div className="text-xs text-gray-400 line-through">₹{p.unitPrice}</div>
+                          <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-forest-600">bulk</span></div>
+                        </div>
+                        <div className="text-[11px] font-bold text-amber-600 bg-amber-50/80 px-2 py-0.5 rounded-md border border-amber-100">
+                          Save ₹{Math.max(0, p.unitPrice - p.bulkPrice)}
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => handleAdd(p)}
+                        className="btn-primary w-full flex items-center justify-center gap-1.5 py-2 text-xs"
+                      >
+                        <ShoppingCart className="w-3 h-3" /> Add to Cart
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Product Detail Modal */}
       <Modal isOpen={!!detailProduct} onClose={() => setDetailProduct(null)} title={detailProduct?.name}>
         {detailProduct && (
           <div className="space-y-4">
             <div className="h-48 rounded-xl overflow-hidden bg-gray-100">
               <img
-                src={detailProduct.image}
+                src={resolveMediaUrl(detailProduct.image)}
                 alt={detailProduct.name}
                 className="w-full h-full object-cover"
                 onError={e => { e.target.src = `https://placehold.co/400x200/E8F2EA/174C38?text=${encodeURIComponent(detailProduct.name)}`; }}
@@ -157,7 +206,7 @@ export default function ExplorePage() {
             <div className="flex gap-2.5 pt-2">
               <button onClick={() => setDetailProduct(null)} className="btn-secondary flex-1 py-2.5 text-xs">Close</button>
               <button
-                onClick={() => { addToCart(detailProduct, 1); toast.success(`Added ${detailProduct.name}`); setDetailProduct(null); }}
+                onClick={() => { handleAdd(detailProduct); setDetailProduct(null); }}
                 className="btn-primary flex-1 py-2.5 text-xs flex items-center justify-center gap-1.5"
               >
                 <ShoppingCart className="w-3.5 h-3.5" /> Add to Order
@@ -167,7 +216,6 @@ export default function ExplorePage() {
         )}
       </Modal>
 
-      {/* Cart Drawer */}
       <AnimatePresence>
         {cartOpen && (
           <div className="fixed inset-0 z-50 flex justify-end" onClick={() => setCartOpen(false)}>
@@ -190,17 +238,20 @@ export default function ExplorePage() {
                 </div>
                 <div className="p-4 space-y-3">
                   {cart.map(item => (
-                    <div key={item.id} className="flex items-center gap-3 p-3 bg-page border border-gray-100 rounded-xl">
+                    <div key={item.itemId || item.id} className="flex items-center gap-3 p-3 bg-page border border-gray-100 rounded-xl">
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-bold text-[#17251F] truncate">{item.name}</div>
-                        <div className="text-[11px] text-[#64746B]">₹{item.bulkPrice || item.unitPrice} each</div>
+                        <div className="text-[11px] text-[#64746B]">
+                          ₹{item.appliedUnitPrice || item.bulkPrice || item.unitPrice} each
+                          {item.tierLabel ? ` · ${item.tierLabel}` : ''}
+                        </div>
                       </div>
                       <div className="flex items-center gap-1 bg-white px-1.5 py-0.5 rounded-lg border border-gray-200">
-                        <button onClick={() => updateQty(item.id, item.qty - 1)} className="w-5 h-5 text-xs text-gray-500 hover:text-black font-bold">-</button>
+                        <button onClick={() => updateQty(item.itemId || item.id, item.qty - 1).catch(err => toast.error(err.message))} className="w-5 h-5 text-xs text-gray-500 hover:text-black font-bold">-</button>
                         <span className="text-xs font-bold px-1">{item.qty}</span>
-                        <button onClick={() => updateQty(item.id, item.qty + 1)} className="w-5 h-5 text-xs text-forest-700 hover:text-forest-900 font-bold">+</button>
+                        <button onClick={() => updateQty(item.itemId || item.id, item.qty + 1).catch(err => toast.error(err.message))} className="w-5 h-5 text-xs text-forest-700 hover:text-forest-900 font-bold">+</button>
                       </div>
-                      <button onClick={() => removeFromCart(item.id)} className="text-red-400 hover:text-red-600 p-1">
+                      <button onClick={() => removeFromCart(item.itemId || item.id).catch(err => toast.error(err.message))} className="text-red-400 hover:text-red-600 p-1">
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -208,16 +259,23 @@ export default function ExplorePage() {
                 </div>
               </div>
 
-              <div className="p-4 border-t border-gray-100 bg-white/60">
-                <div className="flex justify-between font-extrabold text-[#17251F] text-base mb-4">
+              <div className="p-4 border-t border-gray-100 bg-white/60 space-y-3">
+                {totalSavings > 0 && (
+                  <div className="flex justify-between text-xs text-forest-700 font-bold">
+                    <span>Wholesale Savings</span>
+                    <span>₹{totalSavings.toLocaleString()}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-extrabold text-[#17251F] text-base">
                   <span>Total Order Estimate</span>
                   <span className="text-forest-700">₹{totalAmount.toLocaleString()}</span>
                 </div>
                 <button
-                  onClick={() => { toast.success('Order simulated: Proceeding to collective checkout!'); setCartOpen(false); }}
-                  className="btn-primary w-full py-3 text-xs"
+                  onClick={handleCheckout}
+                  disabled={checkingOut}
+                  className="btn-primary w-full py-3 text-xs disabled:opacity-60"
                 >
-                  Proceed to Collective Order
+                  {checkingOut ? 'Placing Order...' : currentUser ? 'Place Wholesale Order' : 'Sign In to Checkout'}
                 </button>
               </div>
             </motion.div>

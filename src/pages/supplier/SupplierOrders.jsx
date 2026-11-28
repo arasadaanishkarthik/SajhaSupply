@@ -1,31 +1,77 @@
-import { useState } from 'react';
-import { orders } from '../../data/orders';
+import { useCallback, useEffect, useState } from 'react';
+import { apiRequest } from '../../lib/api';
 import { Badge } from '../../components/common/UIComponents';
-import { Package, Truck, CheckCircle, Search, Filter } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function SupplierOrders() {
   const [filter, setFilter] = useState('all');
-  const [orderList, setOrderList] = useState(orders);
+  const [orderList, setOrderList] = useState([]);
+  const [partners, setPartners] = useState([]);
+  const [selectedPartner, setSelectedPartner] = useState({});
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [ordersRes, partnersRes] = await Promise.all([
+        apiRequest('/orders'),
+        apiRequest('/deliveries/partners').catch(() => []),
+      ]);
+      setOrderList(Array.isArray(ordersRes) ? ordersRes : []);
+      setPartners(Array.isArray(partnersRes) ? partnersRes : []);
+    } catch (err) {
+      toast.error(err.message || 'Could not load orders');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   const filtered = filter === 'all' ? orderList : orderList.filter(o => o.status === filter);
 
-  const updateStatus = (id, newStatus) => {
-    setOrderList(prev => prev.map(o => o.id === id ? { ...o, status: newStatus } : o));
-    toast.success(`Order ${id} marked as ${newStatus}`);
+  const updateStatus = async (id, status) => {
+    try {
+      await apiRequest(`/orders/${id}/supplier-action`, {
+        method: 'POST',
+        body: { status },
+      });
+      toast.success(`Order updated to ${status}`);
+      loadData();
+    } catch (err) {
+      toast.error(err.message || 'Could not update order');
+    }
+  };
+
+  const assignPartner = async (deliveryId, orderId) => {
+    const partnerId = selectedPartner[orderId] || partners[0]?.id;
+    if (!deliveryId || !partnerId) {
+      toast.error('Select a delivery partner first');
+      return;
+    }
+    try {
+      await apiRequest(`/deliveries/${deliveryId}/assign`, {
+        method: 'POST',
+        body: { deliveryPartnerId: partnerId },
+      });
+      toast.success('Delivery partner assigned');
+      loadData();
+    } catch (err) {
+      toast.error(err.message || 'Assignment failed');
+    }
   };
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-gray-900">Supplier Order Fulfillment</h2>
-          <p className="text-sm text-gray-500">Manage order preparation, packaging, and dispatch to delivery partners</p>
-        </div>
+      <div>
+        <h2 className="text-xl font-bold text-gray-900">Supplier Order Fulfillment</h2>
+        <p className="text-sm text-gray-500">Accept orders, pack shipments, and assign verified delivery partners</p>
       </div>
 
       <div className="flex gap-2 overflow-x-auto scrollbar-hide">
-        {['all', 'confirmed', 'processing', 'dispatched', 'delivered'].map(f => (
+        {['all', 'pending', 'accepted', 'processing', 'dispatched', 'delivered', 'rejected'].map(f => (
           <button
             key={f}
             onClick={() => setFilter(f)}
@@ -43,40 +89,53 @@ export default function SupplierOrders() {
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Order ID</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Product</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Destination Village</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Units</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Order</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Items</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Destination</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Amount</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Status</th>
-                <th className="text-right py-3 px-4 font-semibold text-gray-600 text-xs">Dispatch Action</th>
+                <th className="text-right py-3 px-4 font-semibold text-gray-600 text-xs">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filtered.map(order => (
+              {loading ? (
+                <tr><td colSpan={6} className="py-8 text-center text-xs text-gray-400">Loading orders...</td></tr>
+              ) : filtered.map(order => (
                 <tr key={order.id} className="hover:bg-gray-50/60 transition-colors">
-                  <td className="py-3 px-4 font-mono text-xs text-gray-600">{order.id}</td>
+                  <td className="py-3 px-4 font-mono text-xs text-gray-600">{order.orderNumber}</td>
                   <td className="py-3 px-4">
-                    <div className="font-semibold text-gray-900">{order.productName}</div>
-                    <div className="text-xs text-gray-500">{order.orderType === 'collective' ? '🤝 Collective Order' : 'Individual'}</div>
+                    <div className="font-semibold text-gray-900">{order.items?.[0]?.productName}</div>
+                    <div className="text-xs text-gray-500">
+                      {(order.items || []).reduce((s, i) => s + i.quantity, 0)} units · {order.orderType}
+                    </div>
                   </td>
                   <td className="py-3 px-4 font-medium text-gray-800">{order.village}</td>
-                  <td className="py-3 px-4 text-gray-700">{order.qty} units</td>
-                  <td className="py-3 px-4 font-bold text-gray-900">₹{order.totalAmount.toLocaleString()}</td>
+                  <td className="py-3 px-4 font-bold text-gray-900">₹{order.totalAmount?.toLocaleString()}</td>
                   <td className="py-3 px-4"><Badge status={order.status} /></td>
-                  <td className="py-3 px-4 text-right">
-                    {order.status === 'confirmed' && (
-                      <button onClick={() => updateStatus(order.id, 'processing')} className="btn-secondary text-xs py-1 px-3">
-                        Pack Order
-                      </button>
+                  <td className="py-3 px-4 text-right space-x-1.5">
+                    {order.status === 'pending' && (
+                      <>
+                        <button onClick={() => updateStatus(order.id, 'accepted')} className="btn-primary text-xs py-1 px-2.5">Accept</button>
+                        <button onClick={() => updateStatus(order.id, 'rejected')} className="btn-secondary text-xs py-1 px-2.5 text-red-600">Reject</button>
+                      </>
+                    )}
+                    {order.status === 'accepted' && (
+                      <button onClick={() => updateStatus(order.id, 'processing')} className="btn-secondary text-xs py-1 px-2.5">Pack</button>
                     )}
                     {order.status === 'processing' && (
-                      <button onClick={() => updateStatus(order.id, 'dispatched')} className="btn-primary text-xs py-1 px-3">
-                        Dispatch
-                      </button>
+                      <button onClick={() => updateStatus(order.id, 'dispatched')} className="btn-primary text-xs py-1 px-2.5">Dispatch</button>
                     )}
-                    {(order.status === 'dispatched' || order.status === 'delivered') && (
-                      <span className="text-xs text-forest-600 font-semibold">✓ Dispatched</span>
+                    {['accepted', 'processing'].includes(order.status) && order.deliveryId && partners.length > 0 && (
+                      <div className="inline-flex items-center gap-1 ml-1">
+                        <select
+                          className="input py-1 px-2 text-xs w-32"
+                          value={selectedPartner[order.id] || partners[0]?.id || ''}
+                          onChange={e => setSelectedPartner(p => ({ ...p, [order.id]: e.target.value }))}
+                        >
+                          {partners.map(pt => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
+                        </select>
+                        <button onClick={() => assignPartner(order.deliveryId, order.id)} className="btn-secondary text-xs py-1 px-2">Assign</button>
+                      </div>
                     )}
                   </td>
                 </tr>

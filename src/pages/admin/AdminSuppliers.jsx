@@ -1,68 +1,120 @@
-import { useState } from 'react';
-import { suppliers } from '../../data/suppliers';
-import { Building2, CheckCircle, Star, Phone, Mail, MapPin } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Star, FileText } from 'lucide-react';
+import { apiRequest, resolveMediaUrl } from '../../lib/api';
 import { toast } from 'sonner';
 
 export default function AdminSuppliers() {
-  const [list, setList] = useState(suppliers);
+  const [list, setList] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const toggleVerify = (id) => {
-    setList(prev => prev.map(s => s.id === id ? { ...s, verified: !s.verified } : s));
-    toast.success('Supplier verification status updated');
+  const loadSuppliers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/admin/users?role=supplier');
+      setList(Array.isArray(data) ? data : []);
+    } catch (err) {
+      toast.error(err.message || 'Could not load suppliers');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSuppliers();
+  }, [loadSuppliers]);
+
+  const toggleVerify = async (s) => {
+    const next = s.verificationStatus === 'verified' ? 'rejected' : 'verified';
+    try {
+      await apiRequest(`/admin/users/${s.id}/verify`, { method: 'PATCH', body: { verificationStatus: next } });
+      toast.success(`Supplier ${next}`);
+      loadSuppliers();
+    } catch (err) {
+      toast.error(err.message || 'Action failed');
+    }
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Verified Supplier Partners</h2>
-        <p className="text-sm text-gray-500">Manage manufacturers, state wholesale depots, and agricultural cooperatives</p>
+        <h2 className="text-xl font-bold text-gray-900">Supplier Verification & Directory</h2>
+        <p className="text-sm text-gray-500">Approve or review wholesale suppliers in your environment</p>
       </div>
 
-      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {list.map(s => (
-          <div key={s.id} className="card p-5 space-y-4">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white text-base shadow-sm" style={{ backgroundColor: s.color }}>
-                  {s.avatar}
+      {loading ? (
+        <div className="card p-6 text-sm text-gray-500">Loading suppliers...</div>
+      ) : (
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {list.map(s => (
+            <div key={s.id} className="card p-5 space-y-4">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-forest-600 flex items-center justify-center font-bold text-white text-sm">
+                    {s.avatar || 'SP'}
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-gray-900 text-sm">{s.company || s.name}</h3>
+                    <div className="text-xs text-gray-500">{s.location || s.village || 'Hub'}</div>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-gray-900 text-sm">{s.name}</h3>
-                  <div className="text-xs text-gray-500">{s.location}</div>
-                </div>
+                <span className="flex items-center gap-0.5 text-xs font-bold text-amber-600">
+                  <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" /> {s.rating || 4.5}
+                </span>
               </div>
-              <span className="flex items-center gap-0.5 text-xs font-bold text-amber-600">
-                <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" /> {s.rating}
-              </span>
-            </div>
 
-            <p className="text-xs text-gray-600 leading-relaxed line-clamp-2">{s.description}</p>
+              <p className="text-xs text-gray-600 leading-relaxed line-clamp-2">{s.supplierDescription || 'Registered SajhaSupply supplier.'}</p>
 
-            <div className="grid grid-cols-2 gap-2 text-xs bg-page p-2.5 rounded-xl border border-gray-100">
-              <div>
-                <span className="text-gray-400">Monthly Volume</span>
-                <div className="font-bold text-gray-900">₹{(s.monthlyRevenue/100000).toFixed(1)} Lakhs</div>
+              <div className="text-[11px] text-gray-500 space-y-1">
+                {(s.businessType || s.gstNumber) && (
+                  <div>
+                    {s.businessType || 'Supplier'}
+                    {s.gstNumber ? ` · GSTIN: ${s.gstNumber}` : ''}
+                  </div>
+                )}
+                {(s.address || s.pinCode) && (
+                  <div className="truncate">{[s.address, s.pinCode ? `PIN ${s.pinCode}` : ''].filter(Boolean).join(' · ')}</div>
+                )}
+                {Array.isArray(s.productCategories) && s.productCategories.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {s.productCategories.slice(0, 4).map((cat) => (
+                      <span key={cat} className="px-2 py-0.5 rounded-full bg-forest-50 text-forest-700 text-[10px] font-medium">
+                        {cat}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {Array.isArray(s.verificationDocumentUrls) && s.verificationDocumentUrls.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    {s.verificationDocumentUrls.map((url, idx) => (
+                      <a
+                        key={url}
+                        href={resolveMediaUrl(url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-forest-700 font-semibold hover:underline"
+                      >
+                        <FileText className="w-3 h-3" /> Doc {idx + 1}
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div>
-                <span className="text-gray-400">Total Orders</span>
-                <div className="font-bold text-gray-900">{s.totalOrders} fulfilled</div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
+                <div className="text-gray-500">{s.name} · {s.email}</div>
+                <button
+                  onClick={() => toggleVerify(s)}
+                  className={`font-semibold px-2.5 py-1 rounded-lg text-xs ${
+                    s.verificationStatus === 'verified' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
+                  {s.verificationStatus === 'verified' ? '✓ Verified' : 'Verify Supplier'}
+                </button>
               </div>
             </div>
-
-            <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
-              <div className="text-gray-500">Contact: {s.contact}</div>
-              <button
-                onClick={() => toggleVerify(s.id)}
-                className={`font-semibold px-2.5 py-1 rounded-lg text-xs ${
-                  s.verified ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
-                }`}
-              >
-                {s.verified ? '✓ Verified' : 'Pending Verification'}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
