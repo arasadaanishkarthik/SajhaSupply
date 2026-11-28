@@ -1,14 +1,78 @@
 import mongoose from 'mongoose';
 
+const pushTokenSchema = new mongoose.Schema({
+  token: { type: String, required: true, trim: true },
+  platform: { type: String, enum: ['android', 'ios', 'web'], default: 'android' },
+  updatedAt: { type: Date, default: Date.now },
+}, { _id: false });
+
 const userSchema = new mongoose.Schema({
+  supabaseUserId: { type: String, unique: true, sparse: true, trim: true, index: true },
+  authProvider: { type: String, enum: ['supabase', 'legacy', 'local_demo'], default: 'supabase' },
   name: { type: String, required: true, trim: true, maxlength: 100 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
-  passwordHash: { type: String, required: true, select: false },
+  passwordHash: { type: String, required: false, select: false },
   phone: { type: String, trim: true, default: '' },
   village: { type: String, trim: true, default: '' },
-  role: { type: String, enum: ['shopkeeper', 'supplier', 'delivery', 'admin'], default: 'shopkeeper' },
+  district: { type: String, trim: true, default: '' },
+  state: { type: String, trim: true, default: '' },
+  role: { type: String, enum: ['shopkeeper', 'supplier', 'delivery', 'admin', null], default: null, index: true },
+  profileCompleted: { type: Boolean },
+  accountStatus: {
+    type: String,
+    enum: ['active', 'pending', 'pending_verification', 'pending_profile', 'rejected', 'suspended', 'disabled'],
+    default: 'active',
+    index: true,
+  },
+
+  // Role-specific business/operator metadata
+  address: { type: String, trim: true, default: '' },
+  pinCode: { type: String, trim: true, default: '' },
+  shopName: { type: String, trim: true, default: '' },
+  shopType: { type: String, trim: true, default: '' },
+  company: { type: String, trim: true, default: '' },
+  businessType: { type: String, trim: true, default: '' },
+  gstNumber: { type: String, trim: true, uppercase: true, default: '' },
+  productCategories: { type: [String], default: [] },
+  profilePhotoUrl: { type: String, trim: true, default: '' },
+  verificationDocumentUrls: { type: [String], default: [] },
+  location: { type: String, trim: true, default: '' },
+  supplierDescription: { type: String, trim: true, default: '' },
+  minOrderValue: { type: Number, default: 0, min: 0 },
+  deliveryDays: { type: Number, default: 3, min: 1 },
+  vehicleType: { type: String, trim: true, default: '' },
+  vehicleNumber: { type: String, trim: true, default: '' },
+  licenseNumber: { type: String, trim: true, default: '' },
+  rating: { type: Number, default: 4.5, min: 0, max: 5 },
+  completedDeliveries: { type: Number, default: 0, min: 0 },
+
+  // Verification, moderation & session security
+  isEmailVerified: { type: Boolean, default: false },
+  emailVerificationTokenHash: { type: String, select: false },
+  emailVerificationExpiresAt: { type: Date, select: false },
+  verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected'], default: 'verified' },
+  isSuspended: { type: Boolean, default: false, index: true },
+  suspensionReason: { type: String, trim: true, default: '' },
+  tokenVersion: { type: Number, default: 0 },
+
+  // Demo isolation flags
+  isDemo: { type: Boolean, default: false, index: true },
+  demoRestricted: { type: Boolean, default: false },
+
+  // Notification settings & push tokens
+  notificationPreferences: {
+    inApp: { type: Boolean, default: true },
+    email: { type: Boolean, default: true },
+    push: { type: Boolean, default: true },
+    orderUpdates: { type: Boolean, default: true },
+    groupUpdates: { type: Boolean, default: true },
+    stockAlerts: { type: Boolean, default: true },
+  },
+  pushTokens: [pushTokenSchema],
+
+  // Password reset
   passwordResetTokenHash: { type: String, select: false },
   passwordResetExpiresAt: { type: Date, select: false },
-}, { timestamps: { createdAt: true, updatedAt: false } });
+}, { timestamps: true });
 
 export default mongoose.model('User', userSchema);

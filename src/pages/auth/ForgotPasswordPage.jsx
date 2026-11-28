@@ -4,19 +4,27 @@ import { motion } from 'framer-motion';
 import { Leaf, ArrowRight } from 'lucide-react';
 import FarmingBackdrop from '../../components/common/FarmingBackdrop';
 import { toast } from 'sonner';
+import { useAuth } from '../../context/AuthContext';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const { sendPasswordReset } = useAuth();
 
   const submit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 900));
-    setLoading(false);
-    setSent(true);
-    toast.success('Reset link dispatched to registered email');
+    try {
+      await sendPasswordReset(email);
+      setSent(true);
+      toast.success('Recovery instructions sent to your email.');
+    } catch (error) {
+      toast.error(error.message || 'Could not process recovery request');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -54,7 +62,7 @@ export default function ForgotPasswordPage() {
           {!sent ? (
             <>
               <h1 className="text-2xl font-bold text-[#17251F] mb-1 tracking-tight">Forgot Password?</h1>
-              <p className="text-[#64746B] text-xs mb-6">Enter your registered email and we'll send a recovery link.</p>
+              <p className="text-[#64746B] text-xs mb-6">Enter your registered email and Supabase will send a secure recovery link.</p>
               <form onSubmit={submit} className="space-y-4">
                 <div>
                   <label className="label">Registered Email Address</label>
@@ -84,8 +92,8 @@ export default function ForgotPasswordPage() {
             <div className="text-center py-4">
               <div className="text-4xl mb-3">📧</div>
               <h2 className="text-xl font-bold text-[#17251F] mb-2 tracking-tight">Check your email</h2>
-              <p className="text-[#64746B] text-xs mb-6">
-                Password recovery instructions sent to <strong>{email}</strong>. <span className="italic">(Demo simulation)</span>
+              <p className="text-[#64746B] text-xs mb-4">
+                If <strong>{email}</strong> is registered, a Supabase password recovery email has been dispatched.
               </p>
             </div>
           )}

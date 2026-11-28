@@ -1,5 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+<<<<<<< HEAD
+import { Truck, CheckCircle, Clock, MapPin, Navigation } from 'lucide-react';
+import { apiRequest } from '../../lib/api';
+import { StatCard, Badge } from '../../components/common/UIComponents';
+import { toast } from 'sonner';
+
+=======
 import { RadialBarChart, RadialBar, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts';
 import { Truck, CheckCircle, Clock, MapPin, Navigation } from 'lucide-react';
 import { deliveries } from '../../data/deliveries';
@@ -16,13 +23,30 @@ const clusterProgressData = [
   { name: 'Devgaon Hub', efficiency: 68, fill: '#F4B860' },
 ];
 
+>>>>>>> origin/main
 export default function DeliveryOverview() {
-  const [myDeliveries, setMyDeliveries] = useState(deliveries.filter(d => d.deliveryPartnerId === 'u3'));
+  const [myDeliveries, setMyDeliveries] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const updateStatus = (id, newStatus) => {
-    setMyDeliveries(prev => prev.map(d => d.id === id ? { ...d, status: newStatus } : d));
-    toast.success(`Status updated to: ${newStatus}`);
-  };
+  const loadDeliveries = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/deliveries');
+      setMyDeliveries(Array.isArray(data) ? data : []);
+    } catch (err) {
+      toast.error(err.message || 'Could not load deliveries');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDeliveries();
+  }, [loadDeliveries]);
+
+  const pendingCount = myDeliveries.filter(d => ['pending_assignment', 'assigned', 'accepted'].includes(d.status)).length;
+  const transitCount = myDeliveries.filter(d => ['picked_up', 'in_transit'].includes(d.status)).length;
+  const completedCount = myDeliveries.filter(d => d.status === 'delivered').length;
 
   return (
     <div className="space-y-6">
@@ -32,11 +56,21 @@ export default function DeliveryOverview() {
         transition={{ duration: 0.4 }}
       >
         <h2 className="text-2xl font-bold text-gray-900">Delivery Dashboard</h2>
+<<<<<<< HEAD
+        <p className="text-gray-500 text-sm">Manage your assigned deliveries, pickups, and hub dispatches</p>
+      </div>
+=======
         <p className="text-gray-500 text-sm">Manage your assigned deliveries and optimized village cluster routes</p>
       </motion.div>
+>>>>>>> origin/main
 
-      {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+<<<<<<< HEAD
+        <StatCard title="Total Tasks" value={myDeliveries.length} icon={Truck} color="forest" />
+        <StatCard title="Awaiting Pickup" value={pendingCount} icon={Clock} color="amber" />
+        <StatCard title="In Transit" value={transitCount} icon={Navigation} color="blue" />
+        <StatCard title="Completed" value={completedCount} icon={CheckCircle} color="purple" />
+=======
         <StatCard title="Total Assigned" value={stats.totalAssigned} icon={Truck} color="forest" variant="glide" index={0} />
         <StatCard title="Pending" value={stats.pending} icon={Clock} color="amber" variant="harvest" index={1} />
         <StatCard title="In Transit" value={stats.inTransit} icon={Navigation} color="blue" variant="ripple" index={2} />
@@ -184,49 +218,55 @@ export default function DeliveryOverview() {
             </div>
           </div>
         </motion.div>
+>>>>>>> origin/main
       </div>
 
-      {/* Deliveries */}
       <div className="space-y-4">
-        <h3 className="font-bold text-gray-900">Assigned Deliveries</h3>
-        {myDeliveries.map((del, i) => (
+        <h3 className="font-bold text-gray-900">Active & Recent Assignments</h3>
+        {loading ? (
+          <div className="card p-6 text-sm text-gray-500">Loading delivery assignments...</div>
+        ) : myDeliveries.slice(0, 6).map((del, i) => (
           <motion.div
             key={del.id}
+<<<<<<< HEAD
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.04 }}
+=======
             initial={{ opacity: 0, y: 14 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ delay: i * 0.06 }}
             whileHover={{ y: -2 }}
+>>>>>>> origin/main
             className="card p-5"
           >
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-4">
               <div>
-                <div className="font-bold text-gray-900">{del.productName}</div>
-                <div className="text-sm text-gray-500">Qty: {del.qty} · {del.weight}</div>
+                <div className="font-bold text-gray-900">{del.productSummary}</div>
+                <div className="text-sm text-gray-500">{del.taskCode} · {del.totalUnits} units · {(del.deliveryMode || 'individual').replace('_', ' ')}</div>
               </div>
-              <div className="flex items-center gap-2">
-                <Badge status={del.status} label={del.status.replace('-', ' ')} />
-              </div>
+              <Badge status={del.status} label={del.status.replace('_', ' ')} />
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3 mb-4">
+            <div className="grid sm:grid-cols-2 gap-3">
               <div className="flex items-start gap-2 p-3 bg-page rounded-xl">
                 <MapPin className="w-4 h-4 text-gray-400 flex-shrink-0 mt-0.5" />
                 <div>
                   <div className="text-xs text-gray-500 font-medium">Pickup</div>
                   <div className="text-sm text-gray-800">{del.pickupLocation}</div>
-                  {del.pickupDate && <div className="text-xs text-gray-400">Date: {del.pickupDate}</div>}
                 </div>
               </div>
               <div className="flex items-start gap-2 p-3 bg-page rounded-xl">
                 <MapPin className="w-4 h-4 text-forest-600 flex-shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs text-gray-500 font-medium">Delivery</div>
+                  <div className="text-xs text-gray-500 font-medium">Drop Hub</div>
                   <div className="text-sm text-gray-800">{del.dropLocation}</div>
-                  <div className="text-xs text-gray-400">Expected: {del.expectedDelivery || del.deliveryDate}</div>
                 </div>
               </div>
             </div>
+<<<<<<< HEAD
+=======
 
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex gap-4 text-xs text-gray-500">
@@ -270,6 +310,7 @@ export default function DeliveryOverview() {
                 </span>
               )}
             </div>
+>>>>>>> origin/main
           </motion.div>
         ))}
       </div>

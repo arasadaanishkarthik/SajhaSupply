@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ShoppingCart, Star, Package, Eye } from 'lucide-react';
-import { products, categories } from '../../data/products';
+import { ShoppingCart, Eye, MapPin, Star } from 'lucide-react';
+import { categories } from '../../data/products';
+import { useProducts } from '../../hooks/useProducts';
 import { useCart } from '../../context/CartContext';
+import { apiRequest, resolveMediaUrl } from '../../lib/api';
 import { SearchBar, Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
@@ -10,11 +12,16 @@ export default function SKProducts() {
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('all');
   const [sort, setSort] = useState('default');
+  const [villageFilter, setVillageFilter] = useState('');
   const [detailProduct, setDetailProduct] = useState(null);
+  const [reviews, setReviews] = useState([]);
+  const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
+  const { products, loading, refresh } = useProducts();
   const { addToCart } = useCart();
 
   const filtered = products
     .filter(p => cat === 'all' || p.categoryId === cat)
+    .filter(p => !villageFilter || `${p.location || ''} ${(p.serviceVillages || []).join(' ')}`.toLowerCase().includes(villageFilter.toLowerCase()))
     .filter(p => p.name.toLowerCase().includes(search.toLowerCase()) || p.category.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => {
       if (sort === 'price-asc') return a.bulkPrice - b.bulkPrice;
@@ -23,9 +30,41 @@ export default function SKProducts() {
       return 0;
     });
 
-  const handleAdd = (product) => {
-    addToCart(product, 1);
-    toast.success(`${product.name} added to collective purchase list`);
+  const handleAdd = async (product) => {
+    try {
+      await addToCart(product, 1);
+      toast.success(`${product.name} added to collective purchase list`);
+    } catch (err) {
+      toast.error(err.message || 'Could not add product');
+    }
+  };
+
+  const openDetails = async (product) => {
+    setDetailProduct(product);
+    try {
+      const list = await apiRequest(`/products/${product.id}/reviews`, { auth: false });
+      setReviews(Array.isArray(list) ? list : []);
+    } catch {
+      setReviews([]);
+    }
+  };
+
+  const submitReview = async (e) => {
+    e.preventDefault();
+    if (!detailProduct) return;
+    try {
+      await apiRequest(`/products/${detailProduct.id}/reviews`, {
+        method: 'POST',
+        body: reviewForm,
+      });
+      toast.success('Review submitted');
+      setReviewForm({ rating: 5, comment: '' });
+      const list = await apiRequest(`/products/${detailProduct.id}/reviews`, { auth: false });
+      setReviews(Array.isArray(list) ? list : []);
+      refresh();
+    } catch (err) {
+      toast.error(err.message || 'Could not save review');
+    }
   };
 
   return (
@@ -42,9 +81,18 @@ export default function SKProducts() {
         </div>
       </div>
 
-      {/* Search & Sort */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex-1"><SearchBar value={search} onChange={setSearch} placeholder="Search rice, atta, cooking oil, dairy, snacks..." /></div>
+        <div className="relative sm:w-44">
+          <input
+            type="text"
+            className="input pl-9 text-xs"
+            placeholder="Village / Hub..."
+            value={villageFilter}
+            onChange={e => setVillageFilter(e.target.value)}
+          />
+          <MapPin className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        </div>
         <select className="input sm:w-48 text-xs font-semibold" value={sort} onChange={e => setSort(e.target.value)}>
           <option value="default">Sort by: Relevance</option>
           <option value="price-asc">Bulk Price: Low to High</option>
@@ -53,7 +101,6 @@ export default function SKProducts() {
         </select>
       </div>
 
-      {/* Category Pills */}
       <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
         {categories.map(c => (
           <button
@@ -70,9 +117,10 @@ export default function SKProducts() {
         ))}
       </div>
 
-      <div className="text-xs text-[#64746B] font-medium">{filtered.length} products available for procurement</div>
+      <div className="text-xs text-[#64746B] font-medium">
+        {loading ? 'Loading live inventory...' : `${filtered.length} products available for procurement`}
+      </div>
 
-      {/* Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         {filtered.map((p, i) => (
           <motion.div
@@ -85,7 +133,7 @@ export default function SKProducts() {
           >
             <div className="relative h-36 bg-gray-100/50 overflow-hidden">
               <img
-                src={p.image}
+                src={resolveMediaUrl(p.image)}
                 alt={p.name}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 onError={e => { e.target.src = `https://placehold.co/300x200/E8F2EA/174C38?text=${encodeURIComponent(p.name[0])}`; }}
@@ -109,7 +157,7 @@ export default function SKProducts() {
                     <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-forest-600">bulk</span></div>
                   </div>
                   <div className="text-[11px] font-bold text-amber-600 bg-amber-50/80 px-2 py-0.5 rounded-md border border-amber-100">
-                    Save ₹{p.unitPrice - p.bulkPrice}
+                    Save ₹{Math.max(0, p.unitPrice - p.bulkPrice)}
                   </div>
                 </div>
 
@@ -121,7 +169,7 @@ export default function SKProducts() {
                     <ShoppingCart className="w-3 h-3" /> Add
                   </button>
                   <button
-                    onClick={() => setDetailProduct(p)}
+                    onClick={() => openDetails(p)}
                     className="p-2 bg-white/70 hover:bg-white rounded-xl border border-white/80 text-[#64746B] hover:text-[#17251F] transition-colors"
                     title="View details"
                   >
@@ -134,13 +182,12 @@ export default function SKProducts() {
         ))}
       </div>
 
-      {/* Product Detail Modal */}
       <Modal isOpen={!!detailProduct} onClose={() => setDetailProduct(null)} title={detailProduct?.name}>
         {detailProduct && (
           <div className="space-y-4">
             <div className="h-44 rounded-xl overflow-hidden bg-gray-100">
               <img
-                src={detailProduct.image}
+                src={resolveMediaUrl(detailProduct.image)}
                 alt={detailProduct.name}
                 className="w-full h-full object-cover"
                 onError={e => { e.target.src = `https://placehold.co/400x200/E8F2EA/174C38?text=${encodeURIComponent(detailProduct.name)}`; }}
@@ -158,9 +205,40 @@ export default function SKProducts() {
             </div>
             <p className="text-xs text-[#64746B] leading-relaxed">{detailProduct.description}</p>
             <div className="p-3 bg-forest-50/80 rounded-xl border border-forest-100 text-xs text-forest-800 space-y-1">
-              <div>• Minimum collective threshold to unlock bulk rate: <strong>{detailProduct.minBulkQty} units</strong></div>
-              <div>• Stock available in central regional depot: <strong>{detailProduct.stock} units</strong></div>
+              <div>• Minimum collective threshold: <strong>{detailProduct.minBulkQty} {detailProduct.unit}</strong></div>
+              <div>• Available stock: <strong>{detailProduct.stock} {detailProduct.unit}</strong></div>
+              {detailProduct.bulkTiers?.length > 0 && (
+                <div>• Bulk tiers: {detailProduct.bulkTiers.map(t => `${t.label} (${t.minQty}+ @ ₹${t.price})`).join(', ')}</div>
+              )}
             </div>
+
+            <div className="border-t border-gray-100 pt-3 space-y-2">
+              <div className="text-xs font-bold text-[#17251F] flex items-center gap-1">
+                <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" /> Reviews ({reviews.length})
+              </div>
+              {reviews.slice(0, 3).map(r => (
+                <div key={r._id} className="text-xs bg-page p-2 rounded-lg border border-gray-100">
+                  <strong>{r.reviewerName}</strong> · ★ {r.rating} {r.comment ? `— ${r.comment}` : ''}
+                </div>
+              ))}
+              <form onSubmit={submitReview} className="flex gap-2">
+                <select
+                  className="input w-20 text-xs"
+                  value={reviewForm.rating}
+                  onChange={e => setReviewForm(f => ({ ...f, rating: Number(e.target.value) }))}
+                >
+                  {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>★ {n}</option>)}
+                </select>
+                <input
+                  className="input flex-1 text-xs"
+                  placeholder="Write a product review..."
+                  value={reviewForm.comment}
+                  onChange={e => setReviewForm(f => ({ ...f, comment: e.target.value }))}
+                />
+                <button type="submit" className="btn-secondary text-xs px-3">Rate</button>
+              </form>
+            </div>
+
             <div className="flex gap-2.5 pt-2">
               <button onClick={() => setDetailProduct(null)} className="btn-secondary flex-1 py-2 text-xs">Close</button>
               <button

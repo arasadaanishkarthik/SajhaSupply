@@ -11,27 +11,39 @@ export default function SKProfile() {
     mobile: currentUser?.mobile || '',
     email: currentUser?.email || '',
     shopName: currentUser?.shopName || '',
+    shopType: currentUser?.shopType || '',
+    address: currentUser?.address || '',
     village: currentUser?.village || '',
     district: currentUser?.district || '',
     state: currentUser?.state || '',
+    pinCode: currentUser?.pinCode || '',
+    gstNumber: currentUser?.gstNumber || '',
   });
 
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
-  const save = () => {
-    updateProfile(form);
-    setEditing(false);
-    toast.success('Shop profile updated successfully!');
+  const save = async () => {
+    try {
+      await updateProfile(form);
+      setEditing(false);
+      toast.success('Shop profile updated successfully!');
+    } catch (err) {
+      toast.error(err.message || 'Failed to update profile');
+    }
   };
 
   const fields = [
     { key: 'name', label: 'Proprietor Name', icon: User },
-    { key: 'email', label: 'Registered Email', icon: Mail, type: 'email' },
+    { key: 'email', label: 'Registered Email', icon: Mail, type: 'email', readOnly: true },
     { key: 'mobile', label: 'Mobile Contact', icon: Phone },
     { key: 'shopName', label: 'Kirana / Shop Name', icon: Store },
-    { key: 'village', label: 'Village Hub', icon: MapPin },
+    { key: 'shopType', label: 'Shop Type', icon: Store },
+    { key: 'address', label: 'Shop Address', icon: MapPin },
+    { key: 'village', label: 'Village / City', icon: MapPin },
     { key: 'district', label: 'District', icon: MapPin },
     { key: 'state', label: 'State', icon: MapPin },
+    { key: 'pinCode', label: 'PIN Code', icon: MapPin },
+    { key: 'gstNumber', label: 'GST Number', icon: Store },
   ];
 
   return (
@@ -88,7 +100,7 @@ export default function SKProfile() {
           {fields.map(f => (
             <div key={f.key}>
               <label className="label">{f.label}</label>
-              {editing ? (
+              {editing && !f.readOnly ? (
                 <input
                   type={f.type || 'text'}
                   className="input text-xs"

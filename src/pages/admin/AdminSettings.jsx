@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { Save, Bell, Shield, Sliders, Check } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Save, Shield, Sliders, Lock } from 'lucide-react';
+import { apiRequest } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 
 export default function AdminSettings() {
+  const { currentUser } = useAuth();
   const [settings, setSettings] = useState({
     minBulkThreshold: 500,
     platformFeePercent: 1.5,
@@ -10,10 +13,29 @@ export default function AdminSettings() {
     emailAlerts: true,
     smsAlertsToVillages: true,
   });
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = (e) => {
+  useEffect(() => {
+    apiRequest('/admin/settings')
+      .then(data => { if (data) setSettings(s => ({ ...s, ...data })); })
+      .catch(() => {});
+  }, []);
+
+  const handleSave = async (e) => {
     e.preventDefault();
-    toast.success('System settings saved and applied across platform!');
+    setSaving(true);
+    try {
+      const updated = await apiRequest('/admin/settings', {
+        method: 'PUT',
+        body: settings,
+      });
+      setSettings(s => ({ ...s, ...updated }));
+      toast.success('System settings saved and applied across platform!');
+    } catch (err) {
+      toast.error(err.message || 'Could not save settings');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -22,6 +44,13 @@ export default function AdminSettings() {
         <h2 className="text-xl font-bold text-gray-900">Platform System Configuration</h2>
         <p className="text-sm text-gray-500">Fine-tune automated collective thresholds, logistics allocation and alerts</p>
       </div>
+
+      {currentUser?.isDemo && (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center gap-2">
+          <Lock className="w-4 h-4 text-amber-700 flex-shrink-0" />
+          Demo admin accounts are read-only for production platform security and configuration settings.
+        </div>
+      )}
 
       <form onSubmit={handleSave} className="card p-6 space-y-6">
         <div>
@@ -37,7 +66,6 @@ export default function AdminSettings() {
                 value={settings.minBulkThreshold}
                 onChange={e => setSettings({ ...settings, minBulkThreshold: Number(e.target.value) })}
               />
-              <p className="text-xs text-gray-400 mt-1">Orders with combined units below this threshold will remain in collecting status.</p>
             </div>
             <div>
               <label className="label">Platform Logistics Surcharge Fee (%)</label>
@@ -58,14 +86,14 @@ export default function AdminSettings() {
           </h3>
           <div className="space-y-3">
             {[
-              { key: 'autoAssignDelivery', label: 'Auto-assign nearest Delivery Partner once order confirms', desc: 'Uses proximity clustering to ping drivers in the pickup zone.' },
-              { key: 'smsAlertsToVillages', label: 'Send free SMS order arrival updates to Village Coordinators', desc: 'Essential for shopkeepers with limited 4G internet access.' },
-              { key: 'emailAlerts', label: 'Supplier instant email alerts for new bulk RFQs', desc: 'Dispatches detailed quantity breakdown per village.' },
+              { key: 'autoAssignDelivery', label: 'Auto-assign nearest Delivery Partner once order confirms', desc: 'Uses proximity clustering to notify drivers in the pickup zone.' },
+              { key: 'smsAlertsToVillages', label: 'Send order arrival updates to Village Coordinators', desc: 'Essential for shopkeepers with limited 4G internet access.' },
+              { key: 'emailAlerts', label: 'Supplier email alerts for new bulk RFQs', desc: 'Dispatches detailed quantity breakdown per village.' },
             ].map(item => (
               <label key={item.key} className="flex items-start gap-3 p-3 bg-page rounded-xl border border-gray-100 cursor-pointer hover:border-gray-200">
                 <input
                   type="checkbox"
-                  checked={settings[item.key]}
+                  checked={Boolean(settings[item.key])}
                   onChange={e => setSettings({ ...settings, [item.key]: e.target.checked })}
                   className="mt-1 rounded text-forest-600 focus:ring-forest-500 w-4 h-4"
                 />
@@ -78,8 +106,8 @@ export default function AdminSettings() {
           </div>
         </div>
 
-        <button type="submit" className="btn-primary flex items-center gap-2">
-          <Save className="w-4 h-4" /> Save Platform Settings
+        <button type="submit" disabled={saving || currentUser?.isDemo} className="btn-primary flex items-center gap-2 disabled:opacity-50">
+          <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Platform Settings'}
         </button>
       </form>
     </div>

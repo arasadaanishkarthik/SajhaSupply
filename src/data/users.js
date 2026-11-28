@@ -1,4 +1,4 @@
-// SajhaSupply - Users Data
+// SajhaSupply - Users Data (Preserved Local Demo Mode Backup)
 export const users = [
   {
     id: 'u1',

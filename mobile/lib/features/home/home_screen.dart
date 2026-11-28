@@ -14,6 +14,10 @@ class HomeScreen extends StatelessWidget {
       ),
       actions: [
         IconButton(
+          onPressed: () => context.push('/notifications'),
+          icon: const Icon(Icons.notifications_outlined),
+        ),
+        IconButton(
           onPressed: () => context.push('/cart'),
           icon: const Icon(Icons.shopping_cart_outlined),
         ),
@@ -62,6 +66,18 @@ class HomeScreen extends StatelessWidget {
           title: 'Browse products',
           subtitle: 'Compare retail and collective prices',
           onTap: () => context.push('/products'),
+        ),
+        _Tile(
+          icon: Icons.groups_outlined,
+          title: 'Collective group orders',
+          subtitle: 'Pool village demand to unlock bulk discounts',
+          onTap: () => context.push('/groups'),
+        ),
+        _Tile(
+          icon: Icons.receipt_long_outlined,
+          title: 'Orders & invoices',
+          subtitle: 'Track deliveries and view order invoices',
+          onTap: () => context.push('/orders'),
         ),
         _Tile(
           icon: Icons.shopping_basket_outlined,
