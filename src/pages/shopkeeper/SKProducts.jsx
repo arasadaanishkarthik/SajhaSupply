@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ShoppingCart, Star, Package, Eye } from 'lucide-react';
-import { categories } from '../../data/products';
-import { useProducts } from '../../hooks/useProducts';
+import { products, categories } from '../../data/products';
 import { useCart } from '../../context/CartContext';
 import { SearchBar, Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
@@ -13,7 +12,6 @@ export default function SKProducts() {
   const [sort, setSort] = useState('default');
   const [detailProduct, setDetailProduct] = useState(null);
   const { addToCart } = useCart();
-  const { products, loading, error } = useProducts();
 
   const filtered = products
     .filter(p => cat === 'all' || p.categoryId === cat)
@@ -73,8 +71,6 @@ export default function SKProducts() {
       </div>
 
       <div className="text-xs text-[#64746B] font-medium">{filtered.length} products available for procurement</div>
-      {loading && <div className="text-xs text-[#64746B]">Refreshing catalog…</div>}
-      {!loading && error && <div className="text-xs text-[#64746B]">{error}</div>}
 
       {/* Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">

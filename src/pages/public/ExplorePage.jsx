@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import Footer from '../../components/layout/Footer';
-import { categories } from '../../data/products';
-import { useProducts } from '../../hooks/useProducts';
+import { products, categories } from '../../data/products';
 import { useCart } from '../../context/CartContext';
 import { SearchBar } from '../../components/common/UIComponents';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -15,7 +14,6 @@ export default function ExplorePage() {
   const [cartOpen, setCartOpen] = useState(false);
   const [detailProduct, setDetailProduct] = useState(null);
   const { addToCart, cart, removeFromCart, updateQty, totalItems, totalAmount } = useCart();
-  const { products, loading: productsLoading, error: productsError } = useProducts();
 
   const filtered = products
     .filter(p => cat === 'all' || p.categoryId === cat)
@@ -28,8 +26,6 @@ export default function ExplorePage() {
 
       <div className="relative z-10 pt-28 pb-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {productsLoading && <div className="text-xs text-[#64746B] mb-3">Refreshing catalog…</div>}
-          {!productsLoading && productsError && <div className="text-xs text-[#64746B] mb-3">{productsError}</div>}
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>

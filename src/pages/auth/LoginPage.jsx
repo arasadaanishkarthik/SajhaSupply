@@ -24,7 +24,8 @@ export default function LoginPage() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
-    const result = await login(email, password);
+    await new Promise(r => setTimeout(r, 600));
+    const result = login(email, password);
     setLoading(false);
     if (result.success) {
       toast.success(`Welcome back, ${result.user.name.split(' ')[0]}!`);

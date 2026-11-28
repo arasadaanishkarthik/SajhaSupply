@@ -1,30 +1,20 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Leaf, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiRequest } from '../../lib/api';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
-  const submitting = useRef(false);
 
   const submit = async (e) => {
     e.preventDefault();
-    if (submitting.current) return;
-    submitting.current = true;
     setLoading(true);
-    try {
-      await apiRequest('/auth/forgot-password', { method: 'POST', auth: false, body: { email } });
-      setSent(true);
-      toast.success('If this account exists, recovery instructions have been sent.');
-    } catch (error) {
-      toast.error(error.message || 'Could not send recovery instructions.');
-    } finally {
-      submitting.current = false;
-      setLoading(false);
-    }
+    await new Promise(r => setTimeout(r, 900));
+    setLoading(false);
+    setSent(true);
+    toast.success('Reset link dispatched to registered email');
   };
 
   return (
@@ -77,7 +67,7 @@ export default function ForgotPasswordPage() {
               <div className="text-4xl mb-3">📧</div>
               <h2 className="text-xl font-bold text-[#17251F] mb-2 tracking-tight">Check your email</h2>
               <p className="text-[#64746B] text-xs mb-6">
-                If an account is registered to <strong>{email}</strong>, password recovery instructions will arrive shortly.
+                Password recovery instructions sent to <strong>{email}</strong>. <span className="italic">(Demo simulation)</span>
               </p>
             </div>
           )}

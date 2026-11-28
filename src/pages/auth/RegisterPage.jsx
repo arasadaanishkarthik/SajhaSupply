@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, Leaf, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
-import { sendAccountEmail } from '../../services/emailService';
 
 const indianStates = ['Uttar Pradesh', 'Bihar', 'Madhya Pradesh', 'Rajasthan', 'Maharashtra', 'Gujarat', 'Punjab', 'Haryana', 'Uttarakhand', 'Jharkhand'];
 const roles = [
@@ -17,12 +16,10 @@ export default function RegisterPage() {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
-  const submitting = useRef(false);
   const [form, setForm] = useState({
     name: '', mobile: '', email: '', password: '', village: '', district: '', state: 'Uttar Pradesh', role: 'shopkeeper',
   });
   const navigate = useNavigate();
-  const { register } = useAuth();
 
   const set = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
 
@@ -33,25 +30,11 @@ export default function RegisterPage() {
   };
 
   const handleSubmit = async () => {
-    if (submitting.current) return;
-    submitting.current = true;
     setLoading(true);
-    try {
-      await register({ name: form.name, email: form.email, password: form.password, phone: form.mobile, village: [form.village, form.district, form.state].filter(Boolean).join(', '), role: form.role });
-      toast.success('Registration successful! Please login with your credentials.');
-      try {
-        const emailResult = await sendAccountEmail({ to_name: form.name, to_email: form.email, subject: 'Welcome to SajhaSupply', heading: `Welcome, ${form.name}!`, message: 'Your SajhaSupply account is ready. Join nearby shopkeepers to procure everyday products together at better prices.', action_text: 'Explore SajhaSupply', action_url: `${(import.meta.env.VITE_SITE_URL || window.location.origin).replace(/\/$/, '')}/#/explore`, details: `Village: ${form.village}, ${form.district}, ${form.state}`, footer_text: 'Collective Buying. Smarter Living.' });
-        if (!emailResult.success) toast.error(`Account created, but the welcome email could not be sent: ${emailResult.message}`);
-      } catch (emailError) {
-        toast.error(`Account created, but the welcome email could not be sent: ${emailError.message}`);
-      }
-      navigate('/login');
-    } catch (error) {
-      toast.error(error.message || 'Registration failed. Start the backend to create an account.');
-    } finally {
-      submitting.current = false;
-      setLoading(false);
-    }
+    await new Promise(r => setTimeout(r, 900));
+    setLoading(false);
+    toast.success('Registration successful! Please login with your credentials.');
+    navigate('/login');
   };
 
   return (

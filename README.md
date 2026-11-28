@@ -85,18 +85,17 @@ npm run build
 
 ## 📄 License
 This project is licensed under the MIT License.
-
 ---
 
 ## Local Phase 1 development (existing checkout)
 
-Do not clone the repository again. Run the React site from this project directory with `npm install` and `npm run dev` (Vite defaults to `http://localhost:5173`). The original UI is preserved; the Explore and shopkeeper catalogs use the backend when available and keep the existing mock catalog as an outage fallback.
+Do not clone the repository again. Run the React site from this project directory with `npm install` and `npm run dev` (Vite defaults to `http://localhost:5173`). The latest main-branch website uses local demo data for its auth, cart, and catalog flows. The Node API remains available separately for the mobile app and direct API integrations.
 
 ### Backend and MongoDB
 
 See [`backend/API.md`](backend/API.md) for the API. In `backend/`, copy `.env.example` to `.env`, set a MongoDB connection string and a long random `JWT_SECRET`, then run `npm install`, `npm run seed`, and `npm run dev`. The seed script reuses `src/data/products.js` and upserts by original product id. Never commit `.env`.
 
-The API listens on port 5000. Set `VITE_API_BASE_URL` in a root `.env` to override the React API base (default `http://localhost:5000/api`). The backend CORS allowlist is configured by `CORS_ORIGINS`.
+The API listens on port 5000. The retained React API helper defaults to `http://localhost:5000/api`; set `VITE_API_BASE_URL` in a root `.env` to override it when using that helper. The backend CORS allowlist is configured by `CORS_ORIGINS`.
 
 ### EmailJS
 

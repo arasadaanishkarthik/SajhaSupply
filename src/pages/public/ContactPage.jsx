@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import Footer from '../../components/layout/Footer';
 import { Mail, Phone, MapPin, Send, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
-import { sendUpdateEmail } from '../../services/emailService';
 
 const faqs = [
   { q: 'Who can participate in SajhaSupply?', a: 'Any registered kirana store owner, FMCG distributor, or local transport driver in rural India. Currently actively deployed across 5 model village hubs in Uttar Pradesh.' },
@@ -15,26 +14,12 @@ const faqs = [
 export default function ContactPage() {
   const [openFaq, setOpenFaq] = useState(null);
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' });
-  const [sending, setSending] = useState(false);
-  const sendingRef = useRef(false);
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
-  const submit = async (e) => {
+  const submit = (e) => {
     e.preventDefault();
-    if (sendingRef.current) return;
-    sendingRef.current = true;
-    setSending(true);
-    try {
-      const result = await sendUpdateEmail({ to_name: 'SajhaSupply Support', to_email: import.meta.env.VITE_EMAILJS_SUPPORT_EMAIL, subject: `Support inquiry: ${form.subject}`, heading: form.subject, message: form.message, action_text: 'Reply to customer', action_url: `mailto:${form.email}`, details: `From: ${form.name}\nReply email: ${form.email}`, footer_text: 'SajhaSupply Support Desk' });
-      if (!result.success) throw new Error(result.message);
-      toast.success('Your message has been sent to our rural support coordinators.');
-      setForm({ name: '', email: '', subject: '', message: '' });
-    } catch (error) {
-      toast.error(error.message || 'Could not send your message. Please try again.');
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
-    }
+    toast.success('Your message has been sent to our rural support coordinators.');
+    setForm({ name: '', email: '', subject: '', message: '' });
   };
 
   return (
@@ -74,8 +59,8 @@ export default function ContactPage() {
                 <label className="label">Message</label>
                 <textarea className="input h-32 resize-none" placeholder="Provide details about your shop or village requirements..." value={form.message} onChange={e => set('message', e.target.value)} required />
               </div>
-              <button type="submit" disabled={sending} className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-xs shadow-md disabled:opacity-60">
-                <Send className="w-3.5 h-3.5" /> {sending ? 'Sending…' : 'Submit Inquiry'}
+              <button type="submit" className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-xs shadow-md">
+                <Send className="w-3.5 h-3.5" /> Submit Inquiry
               </button>
             </form>
           </div>
