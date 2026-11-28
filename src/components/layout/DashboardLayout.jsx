@@ -1,10 +1,16 @@
+<<<<<<< HEAD
 import { useState } from 'react';
 import { AlertTriangle, Mail, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+=======
+import { useLocation } from 'react-router-dom';
+import { motion } from 'framer-motion';
+>>>>>>> origin/main
 import DashboardNavbar from '../navigation/DashboardNavbar';
 import { useAuth } from '../../context/AuthContext';
 
 export default function DashboardLayout({ tabs, basePath, children }) {
+<<<<<<< HEAD
   const { currentUser, resendVerification, refreshMe } = useAuth();
   const [sending, setSending] = useState(false);
 
@@ -19,6 +25,9 @@ export default function DashboardLayout({ tabs, basePath, children }) {
       setSending(false);
     }
   };
+=======
+  const { pathname } = useLocation();
+>>>>>>> origin/main
 
   return (
     <div className="min-h-screen bg-[#F8FAF8] relative">
@@ -27,6 +36,7 @@ export default function DashboardLayout({ tabs, basePath, children }) {
 
       <DashboardNavbar tabs={tabs} basePath={basePath} />
 
+<<<<<<< HEAD
       <main className="relative z-10 pt-28 pb-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
           {currentUser && !currentUser.isLocalDemo && !currentUser.isEmailVerified && (
@@ -66,8 +76,19 @@ export default function DashboardLayout({ tabs, basePath, children }) {
             </div>
           )}
 
+=======
+      {/* Main Content with smooth page entrance on tab switch */}
+      <main className="relative z-10 pt-28 pb-16">
+        <motion.div
+          key={pathname}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4"
+        >
+>>>>>>> origin/main
           {children}
-        </div>
+        </motion.div>
       </main>
     </div>
   );

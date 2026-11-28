@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Brain, TrendingUp, TrendingDown, Send, Bot, User, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Brain, TrendingUp, TrendingDown, Send, Bot, Sparkles } from 'lucide-react';
 import { aiInsights } from '../../data/aiInsights';
 
 const chatInit = [
@@ -74,7 +73,14 @@ export default function SKAIInsights() {
 
           <div className="space-y-3">
             {aiInsights.demandPredictions.map((pred, i) => (
-              <div key={i} className="p-3.5 bg-white/50 backdrop-blur-sm rounded-xl border border-white/70">
+              <motion.div
+                key={i}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.06 }}
+                whileHover={{ x: 3 }}
+                className="p-3.5 bg-white/70 rounded-xl border border-forest-100/70 transition-shadow hover:shadow-xs"
+              >
                 <div className="flex items-center justify-between mb-1">
                   <div className="font-bold text-xs text-[#17251F]">{pred.productName}</div>
                   <div className={`flex items-center gap-1 text-xs font-bold ${
@@ -89,7 +95,7 @@ export default function SKAIInsights() {
                   <span className="text-[#64746B]">Confidence: <strong className="text-[#17251F]">{pred.confidence}%</strong></span>
                   <span className="text-forest-700 font-bold">Suggested Reorder: {pred.suggestedOrder} units</span>
                 </div>
-              </div>
+              </motion.div>
             ))}
           </div>
         </div>
@@ -160,7 +166,13 @@ export default function SKAIInsights() {
         {/* Chat Stream */}
         <div ref={chatRef} className="h-72 overflow-y-auto p-5 space-y-3 bg-[#F8FAF8]/40">
           {messages.map((m, i) => (
-            <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} gap-2`}>
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, y: 8, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.25 }}
+              className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} gap-2`}
+            >
               {m.role === 'bot' && (
                 <div className="w-7 h-7 rounded-xl bg-forest-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs">
                   <Bot className="w-3.5 h-3.5" />
@@ -178,7 +190,7 @@ export default function SKAIInsights() {
                   RY
                 </div>
               )}
-            </div>
+            </motion.div>
           ))}
           {typing && (
             <div className="flex justify-start gap-2">

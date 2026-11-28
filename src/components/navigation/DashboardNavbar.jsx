@@ -265,7 +265,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
 
       <div className="glass-tabs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex overflow-x-auto scrollbar-hide py-1">
+          <div className="flex overflow-x-auto scrollbar-hide py-1.5 gap-1">
             {tabs.map(tab => {
               const isActive = location.pathname.includes(tab.path) ||
                 (tab.path === tabs[0].path && location.pathname === basePath);
@@ -273,14 +273,29 @@ export default function DashboardNavbar({ tabs, basePath }) {
                 <Link
                   key={tab.path}
                   to={`${basePath}/${tab.path}`}
-                  className={`flex items-center gap-1.5 px-4 py-2.5 text-xs whitespace-nowrap transition-all duration-200 rounded-lg mx-0.5 ${
+                  className={`group relative flex items-center gap-1.5 px-4 py-2 text-xs whitespace-nowrap transition-colors duration-200 rounded-xl ${
                     isActive
-                      ? 'bg-forest-600 text-white font-bold shadow-xs'
-                      : 'text-[#64746B] hover:text-[#17251F] hover:bg-white/50 font-medium'
+                      ? 'text-white font-bold'
+                      : 'text-[#64746B] hover:text-[#17251F] hover:bg-white/60 font-medium'
                   }`}
                 >
-                  {tab.icon && <tab.icon className="w-3.5 h-3.5" />}
-                  {tab.label}
+                  {isActive && (
+                    <motion.span
+                      layoutId="activeDashboardTab"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-xl bg-gradient-to-r from-forest-600 to-forest-500 shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    {tab.icon && (
+                      <tab.icon
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          isActive ? 'scale-105' : 'group-hover:-translate-y-0.5 group-hover:scale-110'
+                        }`}
+                      />
+                    )}
+                    {tab.label}
+                  </span>
                 </Link>
               );
             })}
