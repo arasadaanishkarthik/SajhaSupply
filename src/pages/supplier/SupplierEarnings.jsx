@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from 'recharts';
 import { TrendingUp, DollarSign, Download, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { dashboardStats } from '../../data/aiInsights';
 import { toast } from 'sonner';
@@ -15,20 +15,28 @@ export default function SupplierEarnings() {
   const { currentUser } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [usingDemo, setUsingDemo] = useState(() => Boolean(currentUser?.isLocalDemo || isLocalDemoActive()));
 
   useEffect(() => {
-    if (currentUser?.isLocalDemo) {
+    if (currentUser?.isLocalDemo || isLocalDemoActive()) {
+      setUsingDemo(true);
       setLoading(false);
       return;
     }
     apiRequest('/orders')
-      .then((res) => setOrders(Array.isArray(res) ? res : []))
-      .catch(() => setOrders([]))
+      .then((res) => {
+        setOrders(Array.isArray(res) ? res : []);
+        setUsingDemo(false);
+      })
+      .catch((err) => {
+        setOrders([]);
+        if (isApiUnavailable(err)) setUsingDemo(true);
+      })
       .finally(() => setLoading(false));
   }, [currentUser]);
 
   const metrics = useMemo(() => {
-    if (currentUser?.isLocalDemo) {
+    if (usingDemo) {
       return {
         monthly: dashboardStats.supplier.revenueByMonth,
         totalSales: 4820000,

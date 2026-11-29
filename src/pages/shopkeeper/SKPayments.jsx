@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CreditCard, TrendingDown, Clock, CheckCircle2, Download, MessageSquarePlus, ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { apiRequest, getApiBase, getAuthToken } from '../../lib/api';
+import { apiRequest, getApiBase, getAuthToken, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { orders as seedOrders } from '../../data/orders';
 import { Badge } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
@@ -15,14 +16,38 @@ export default function SKPayments() {
   const [disputeDesc, setDisputeDesc] = useState('');
 
   const loadData = useCallback(async () => {
-    const [ordRes, dispRes, cfgRes] = await Promise.all([
-      apiRequest('/orders').catch(() => []),
-      apiRequest('/disputes').catch(() => []),
-      apiRequest('/payments/config').catch(() => null),
-    ]);
-    setOrders(Array.isArray(ordRes) ? ordRes : []);
-    setDisputes(Array.isArray(dispRes) ? dispRes : []);
-    setPaymentConfig(cfgRes);
+    const loadLocal = () => {
+      const demoOrders = seedOrders.map((o) => ({
+        ...o,
+        orderNumber: o.orderNumber || o.id.toUpperCase(),
+        totalAmount: o.totalAmount ?? o.totalCost ?? 0,
+        totalSavings: o.totalSavings ?? o.savings ?? 0,
+        paymentStatus: o.paymentStatus || (o.status === 'delivered' ? 'paid' : 'pending'),
+      }));
+      setOrders(demoOrders);
+      setDisputes([]);
+      setPaymentConfig(null);
+    };
+    if (isLocalDemoActive()) {
+      loadLocal();
+      return;
+    }
+    try {
+      const [ordRes, dispRes, cfgRes] = await Promise.all([
+        apiRequest('/orders'),
+        apiRequest('/disputes').catch(() => []),
+        apiRequest('/payments/config').catch(() => null),
+      ]);
+      setOrders(Array.isArray(ordRes) ? ordRes : []);
+      setDisputes(Array.isArray(dispRes) ? dispRes : []);
+      setPaymentConfig(cfgRes);
+    } catch (err) {
+      if (isApiUnavailable(err)) {
+        loadLocal();
+      } else {
+        setOrders([]);
+      }
+    }
   }, []);
 
   useEffect(() => {

@@ -6,7 +6,7 @@ import {
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
   ComposedChart, Line,
 } from 'recharts';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { dashboardStats } from '../../data/aiInsights';
 import { villages as demoVillages } from '../../data/villages';
@@ -18,23 +18,31 @@ export default function AdminAnalytics() {
   const { currentUser } = useAuth();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [usingDemo, setUsingDemo] = useState(() => Boolean(currentUser?.isLocalDemo || isLocalDemoActive()));
 
   useEffect(() => {
-    if (currentUser?.isLocalDemo) {
+    if (currentUser?.isLocalDemo || isLocalDemoActive()) {
+      setUsingDemo(true);
       setLoading(false);
       return;
     }
     apiRequest('/admin/reports')
-      .then((res) => setReport(res))
-      .catch(() => setReport(null))
+      .then((res) => {
+        setReport(res);
+        setUsingDemo(false);
+      })
+      .catch((err) => {
+        setReport(null);
+        if (isApiUnavailable(err)) setUsingDemo(true);
+      })
       .finally(() => setLoading(false));
   }, [currentUser]);
 
-  const villageSavingsData = currentUser?.isLocalDemo
+  const villageSavingsData = usingDemo
     ? demoVillages.map(v => ({ name: v.name, savings: v.totalSavings, orders: v.totalOrders }))
     : (report?.villageMetrics || []).map(v => ({ name: v.name, savings: v.totalSavings, orders: v.totalOrders }));
 
-  const categoryShare = currentUser?.isLocalDemo
+  const categoryShare = usingDemo
     ? [
         { name: 'Cooking Oil', value: 38 },
         { name: 'Rice & Grains', value: 27 },
@@ -44,7 +52,7 @@ export default function AdminAnalytics() {
       ]
     : (report?.categoryBreakdown || []).map(c => ({ name: c.category, value: c.count }));
 
-  const monthlyData = currentUser?.isLocalDemo
+  const monthlyData = usingDemo
     ? dashboardStats.admin.platformActivity
     : (report?.monthlyActivity || []);
 

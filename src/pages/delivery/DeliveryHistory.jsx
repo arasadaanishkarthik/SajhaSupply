@@ -1,15 +1,29 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
-import { apiRequest, resolveMediaUrl } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
+import { loadDemoDeliveries } from '../../data/deliveries';
 
 export default function DeliveryHistory() {
   const [completed, setCompleted] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const loadLocal = () => {
+      setCompleted(loadDemoDeliveries().filter(d => d.status === 'delivered'));
+    };
+
+    if (isLocalDemoActive()) {
+      loadLocal();
+      setLoading(false);
+      return;
+    }
+
     apiRequest('/deliveries?status=delivered')
       .then(data => setCompleted(Array.isArray(data) ? data : []))
-      .catch(() => setCompleted([]))
+      .catch((err) => {
+        if (isApiUnavailable(err)) loadLocal();
+        else setCompleted([]);
+      })
       .finally(() => setLoading(false));
   }, []);
 

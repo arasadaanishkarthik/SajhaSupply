@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Package, Truck, CheckCircle, Clock, MapPin, Download, XCircle } from 'lucide-react';
-import { apiRequest, getApiBase, getAuthToken, resolveMediaUrl } from '../../lib/api';
+import { apiRequest, getApiBase, getAuthToken, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
+import { orders as demoOrders } from '../../data/orders';
+import { deliveries as demoDeliveries } from '../../data/deliveries';
 import { Badge } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
@@ -20,8 +22,24 @@ export default function SKTracking() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const loadFallback = useCallback(() => {
+    const mapped = demoOrders.map((o) => ({
+      ...o,
+      orderNumber: o.invoiceNo || o.id,
+      items: [{ productName: o.productName, quantity: o.qty, unit: 'units' }],
+    }));
+    setOrders(mapped);
+    setDeliveries(demoDeliveries);
+    setSelectedOrder((prev) => mapped.find((o) => o.id === prev?.id) || mapped[0] || null);
+  }, []);
+
   const loadData = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      loadFallback();
+      setLoading(false);
+      return;
+    }
     try {
       const [ordData, delData] = await Promise.all([
         apiRequest('/orders'),
@@ -32,11 +50,15 @@ export default function SKTracking() {
       setDeliveries(Array.isArray(delData) ? delData : []);
       setSelectedOrder((prev) => ordList.find((o) => o.id === prev?.id) || ordList[0] || null);
     } catch (err) {
-      toast.error(err.message || 'Could not load orders');
+      if (isApiUnavailable(err)) {
+        loadFallback();
+      } else {
+        toast.error(err.message || 'Could not load orders');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadFallback]);
 
   useEffect(() => {
     loadData();

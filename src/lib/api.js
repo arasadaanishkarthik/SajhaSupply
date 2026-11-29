@@ -67,6 +67,7 @@ export function isApiUnavailable(error) {
 export function resolveMediaUrl(url) {
   if (!url) return '';
   if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url;
+  if (url.startsWith('/images/') || url.includes('/images/')) return url;
   const origin = API_BASE.replace(/\/api$/i, '');
   return `${origin}${url.startsWith('/') ? '' : '/'}${url}`;
 }

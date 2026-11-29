@@ -24,10 +24,17 @@ export default function SKOverview() {
   const loadShopkeeperData = useCallback(async () => {
     if (currentUser?.isLocalDemo) {
       setOrders(demoOrders.filter((order) => order.shopkeeperId === currentUser.id));
-      setGroups(demoGroupOrders.filter((group) => group.villages?.some((village) => village.villageName === currentUser.village)));
+      let sourceGroups = demoGroupOrders;
+      try {
+        const stored = JSON.parse(localStorage.getItem('sajha_demo_group_orders_v1') || 'null');
+        if (Array.isArray(stored) && stored.length > 0) sourceGroups = stored;
+      } catch {
+        // fallback to seed
+      }
+      setGroups(sourceGroups.filter((group) => group.villages?.some((village) => village.villageName === currentUser.village)));
       setOrderSource('demo');
       setGroupSource('demo');
-      setApiError('Local demo mode is showing sample shopkeeper orders and collective orders.');
+      setApiError('');
       setLoading(false);
       return;
     }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Edit2, Trash2, Search, AlertTriangle, Upload } from 'lucide-react';
-import { useProducts } from '../../hooks/useProducts';
-import { apiRequest, resolveMediaUrl } from '../../lib/api';
+import { useProducts, loadDemoProducts, saveDemoProducts } from '../../hooks/useProducts';
+import { apiRequest, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
 import { Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
@@ -49,9 +49,57 @@ export default function SupplierInventory() {
     }
   };
 
+  const saveDemoProduct = () => {
+    const all = loadDemoProducts();
+    if (editingItem) {
+      const next = all.map(item =>
+        item.id === editingItem.id
+          ? {
+              ...item,
+              ...form,
+              unitPrice: Number(form.unitPrice),
+              bulkPrice: Number(form.bulkPrice),
+              stock: Number(form.stock),
+              minBulkQty: Number(form.minBulkQty),
+              lowStockThreshold: Number(form.lowStockThreshold),
+            }
+          : item
+      );
+      saveDemoProducts(next);
+      toast.success('Product updated successfully!');
+    } else {
+      const newItem = {
+        id: `p-${Date.now()}`,
+        ...form,
+        categoryId: form.category.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        supplier: 'ITC Foods Division',
+        supplierId: 's2',
+        isDemoAdded: true,
+        unitPrice: Number(form.unitPrice),
+        bulkPrice: Number(form.bulkPrice),
+        stock: Number(form.stock),
+        minBulkQty: Number(form.minBulkQty),
+        lowStockThreshold: Number(form.lowStockThreshold),
+        image: form.image || `${import.meta.env?.BASE_URL || '/'}images/products/p2-atta.jpg`,
+        rating: 4.8,
+        reviews: 12,
+      };
+      saveDemoProducts([newItem, ...all]);
+      toast.success('New product added to catalog!');
+    }
+    setModalOpen(false);
+    setEditingItem(null);
+    refresh();
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
+    if (isLocalDemoActive()) {
+      saveDemoProduct();
+      setSaving(false);
+      return;
+    }
     try {
       const payload = {
         name: form.name,
@@ -77,7 +125,11 @@ export default function SupplierInventory() {
       setEditingItem(null);
       refresh();
     } catch (err) {
-      toast.error(err.message || 'Could not save product');
+      if (isApiUnavailable(err)) {
+        saveDemoProduct();
+      } else {
+        toast.error(err.message || 'Could not save product');
+      }
     } finally {
       setSaving(false);
     }
@@ -102,12 +154,24 @@ export default function SupplierInventory() {
   };
 
   const handleDelete = async (id, name) => {
+    if (isLocalDemoActive()) {
+      saveDemoProducts(loadDemoProducts().filter(p => p.id !== id));
+      toast.success(`Removed ${name} from inventory`);
+      refresh();
+      return;
+    }
     try {
       await apiRequest(`/products/${id}`, { method: 'DELETE' });
       toast.success(`Removed ${name} from inventory`);
       refresh();
     } catch (err) {
-      toast.error(err.message || 'Could not delete product');
+      if (isApiUnavailable(err)) {
+        saveDemoProducts(loadDemoProducts().filter(p => p.id !== id));
+        toast.success(`Removed ${name} from inventory`);
+        refresh();
+      } else {
+        toast.error(err.message || 'Could not delete product');
+      }
     }
   };
 

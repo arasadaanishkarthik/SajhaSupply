@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 
 const DEFAULT_VARIANT_BY_COLOR = {
@@ -319,25 +320,26 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
   if (!isOpen) return null;
   const sizeMap = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/35 backdrop-blur-sm" />
+  return createPortal(
+    <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
       <motion.div
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.96 }}
-        className={`relative bg-white/90 backdrop-blur-2xl border border-white/80 rounded-2xl shadow-2xl w-full ${sizeMap[size]} max-h-[90vh] overflow-y-auto`}
+        className={`relative z-10 bg-white/95 backdrop-blur-2xl border border-white/80 rounded-2xl shadow-2xl w-full ${sizeMap[size]} max-h-[88vh] overflow-y-auto`}
         onClick={e => e.stopPropagation()}
       >
         {title && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100/80">
+          <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md flex items-center justify-between px-6 py-4 border-b border-gray-100/80">
             <h2 className="text-lg font-bold text-[#17251F]">{title}</h2>
-            <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 text-[#64746B]">✕</button>
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-[#64746B]">✕</button>
           </div>
         )}
         <div className="p-6">{children}</div>
       </motion.div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

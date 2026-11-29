@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Save, Shield, Sliders, Lock } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
+
+const DEMO_SETTINGS_KEY = 'sajha_demo_admin_settings_v1';
 
 export default function AdminSettings() {
   const { currentUser } = useAuth();
@@ -16,6 +18,13 @@ export default function AdminSettings() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (isLocalDemoActive()) {
+      try {
+        const raw = localStorage.getItem(DEMO_SETTINGS_KEY);
+        if (raw) setSettings(s => ({ ...s, ...JSON.parse(raw) }));
+      } catch { /* ignore */ }
+      return;
+    }
     apiRequest('/admin/settings')
       .then(data => { if (data) setSettings(s => ({ ...s, ...data })); })
       .catch(() => {});
@@ -23,6 +32,14 @@ export default function AdminSettings() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    const saveDemo = () => {
+      try { localStorage.setItem(DEMO_SETTINGS_KEY, JSON.stringify(settings)); } catch { /* ignore */ }
+      toast.success('System settings saved and applied across platform!');
+    };
+    if (isLocalDemoActive()) {
+      saveDemo();
+      return;
+    }
     setSaving(true);
     try {
       const updated = await apiRequest('/admin/settings', {
@@ -32,7 +49,11 @@ export default function AdminSettings() {
       setSettings(s => ({ ...s, ...updated }));
       toast.success('System settings saved and applied across platform!');
     } catch (err) {
-      toast.error(err.message || 'Could not save settings');
+      if (isApiUnavailable(err)) {
+        saveDemo();
+      } else {
+        toast.error(err.message || 'Could not save settings');
+      }
     } finally {
       setSaving(false);
     }

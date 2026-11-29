@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Truck, MapPin, CheckCircle, Navigation, Upload, XCircle } from 'lucide-react';
-import { apiRequest, resolveMediaUrl } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
+import { loadDemoDeliveries, updateDemoDelivery } from '../../data/deliveries';
 import { Badge, Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
@@ -11,46 +12,105 @@ export default function DeliveryAssigned() {
   const [podForm, setPodForm] = useState({ recipientName: '', recipientPhone: '', notes: '' });
   const [uploading, setUploading] = useState(false);
 
+  const loadLocal = useCallback(() => {
+    const list = loadDemoDeliveries();
+    setItems(list.filter(d => d.status !== 'delivered' && d.status !== 'cancelled'));
+  }, []);
+
   const loadDeliveries = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      loadLocal();
+      setLoading(false);
+      return;
+    }
     try {
       const data = await apiRequest('/deliveries');
       setItems((Array.isArray(data) ? data : []).filter(d => d.status !== 'delivered' && d.status !== 'cancelled'));
     } catch (err) {
-      toast.error(err.message || 'Could not load deliveries');
+      if (isApiUnavailable(err)) {
+        loadLocal();
+      } else {
+        toast.error(err.message || 'Could not load deliveries');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadLocal]);
 
   useEffect(() => {
     loadDeliveries();
   }, [loadDeliveries]);
 
+  const applyDemoRespond = (id, action) => {
+    updateDemoDelivery(id, { status: action === 'accept' ? 'accepted' : 'cancelled' });
+    toast.success(action === 'accept' ? 'Delivery accepted!' : 'Assignment declined');
+    loadLocal();
+  };
+
   const respond = async (id, action) => {
+    if (isLocalDemoActive()) {
+      applyDemoRespond(id, action);
+      return;
+    }
     try {
       await apiRequest(`/deliveries/${id}/respond`, { method: 'POST', body: { action } });
       toast.success(action === 'accept' ? 'Delivery accepted!' : 'Assignment declined');
       loadDeliveries();
     } catch (err) {
-      toast.error(err.message || 'Could not respond to assignment');
+      if (isApiUnavailable(err)) {
+        applyDemoRespond(id, action);
+      } else {
+        toast.error(err.message || 'Could not respond to assignment');
+      }
     }
   };
 
+  const applyDemoAdvance = (id, status, extra = {}) => {
+    const patch = { status };
+    if (status === 'delivered') {
+      patch.proofOfDelivery = {
+        recipientName: extra.recipientName || 'Hub Coordinator',
+        recipientPhone: extra.recipientPhone || '',
+        notes: extra.notes || 'Delivered in good condition',
+        photoUrl: podModal?.proofOfDelivery?.photoUrl || '',
+      };
+    }
+    updateDemoDelivery(id, patch);
+    toast.success(`Delivery updated to ${status.replace('_', ' ')}`);
+    setPodModal(null);
+    loadLocal();
+  };
+
   const advanceStatus = async (id, status, extra = {}) => {
+    if (isLocalDemoActive()) {
+      applyDemoAdvance(id, status, extra);
+      return;
+    }
     try {
       await apiRequest(`/deliveries/${id}/status`, { method: 'PATCH', body: { status, ...extra } });
       toast.success(`Delivery updated to ${status.replace('_', ' ')}`);
       setPodModal(null);
       loadDeliveries();
     } catch (err) {
-      toast.error(err.message || 'Could not update delivery');
+      if (isApiUnavailable(err)) {
+        applyDemoAdvance(id, status, extra);
+      } else {
+        toast.error(err.message || 'Could not update delivery');
+      }
     }
   };
 
   const handleUploadProof = async (e, del) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (isLocalDemoActive()) {
+      const localUrl = URL.createObjectURL(file);
+      updateDemoDelivery(del.id, { proofOfDelivery: { ...(del.proofOfDelivery || {}), photoUrl: localUrl } });
+      setPodModal(prev => prev ? { ...prev, proofOfDelivery: { ...(prev.proofOfDelivery || {}), photoUrl: localUrl } } : prev);
+      toast.success('Proof photo attached (demo)');
+      return;
+    }
     setUploading(true);
     try {
       const fd = new FormData();
@@ -60,7 +120,14 @@ export default function DeliveryAssigned() {
       setPodModal(prev => prev ? { ...prev, proofOfDelivery: { ...(prev.proofOfDelivery || {}), photoUrl: res.url } } : prev);
       loadDeliveries();
     } catch (err) {
-      toast.error(err.message || 'Proof upload failed');
+      if (isApiUnavailable(err)) {
+        const localUrl = URL.createObjectURL(file);
+        updateDemoDelivery(del.id, { proofOfDelivery: { ...(del.proofOfDelivery || {}), photoUrl: localUrl } });
+        setPodModal(prev => prev ? { ...prev, proofOfDelivery: { ...(prev.proofOfDelivery || {}), photoUrl: localUrl } } : prev);
+        toast.success('Proof photo attached (demo)');
+      } else {
+        toast.error(err.message || 'Proof upload failed');
+      }
     } finally {
       setUploading(false);
     }

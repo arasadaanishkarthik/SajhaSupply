@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { RadialBarChart, RadialBar, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts';
 import { Truck, CheckCircle, Clock, MapPin, Navigation } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
-import { deliveries as demoDeliveries } from '../../data/deliveries';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { loadDemoDeliveries, updateDemoDelivery } from '../../data/deliveries';
 import { dashboardStats } from '../../data/aiInsights';
 import { StatCard, Badge } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
@@ -27,11 +27,15 @@ export default function DeliveryOverview() {
   const [updatingId, setUpdatingId] = useState('');
 
   const loadDeliveries = useCallback(async () => {
-    if (currentUser?.isLocalDemo) {
-      const demoTasks = demoDeliveries.filter((delivery) => !delivery.deliveryPartnerId || delivery.deliveryPartnerId === currentUser.id);
+    const loadLocal = () => {
+      const demoTasks = loadDemoDeliveries();
       setMyDeliveries(demoTasks);
-      setUsingDemoData(demoTasks.length > 0);
-      setLoadError('Local demo mode is showing sample delivery assignments.');
+      setUsingDemoData(false);
+      setLoadError('');
+    };
+
+    if (currentUser?.isLocalDemo || isLocalDemoActive()) {
+      loadLocal();
       setLoading(false);
       return;
     }
@@ -42,12 +46,13 @@ export default function DeliveryOverview() {
       setUsingDemoData(false);
       setLoadError('');
     } catch (error) {
-      setLoadError(error.message || 'Could not load delivery assignments.');
-      const demoTasks = currentUser?.isLocalDemo
-        ? demoDeliveries.filter((delivery) => !delivery.deliveryPartnerId || delivery.deliveryPartnerId === currentUser.id)
-        : [];
-      setMyDeliveries(demoTasks);
-      setUsingDemoData(demoTasks.length > 0);
+      if (isApiUnavailable(error)) {
+        loadLocal();
+      } else {
+        setLoadError(error.message || 'Could not load delivery assignments.');
+        setMyDeliveries([]);
+        setUsingDemoData(false);
+      }
     } finally {
       setLoading(false);
     }
@@ -69,6 +74,18 @@ export default function DeliveryOverview() {
 
   const updateDelivery = async (delivery, action) => {
     const id = delivery.id || delivery._id;
+    const applyDemo = () => {
+      const nextStatus = action === 'accept' ? 'accepted' : action;
+      updateDemoDelivery(id, { status: nextStatus });
+      toast.success('Delivery status updated.');
+      loadDeliveries();
+    };
+
+    if (isLocalDemoActive() || currentUser?.isLocalDemo) {
+      applyDemo();
+      return;
+    }
+
     setUpdatingId(id);
     try {
       if (action === 'accept') {
@@ -79,7 +96,11 @@ export default function DeliveryOverview() {
       toast.success('Delivery status updated.');
       await loadDeliveries();
     } catch (error) {
-      toast.error(error.message || 'Could not update delivery status.');
+      if (isApiUnavailable(error)) {
+        applyDemo();
+      } else {
+        toast.error(error.message || 'Could not update delivery status.');
+      }
     } finally {
       setUpdatingId('');
     }

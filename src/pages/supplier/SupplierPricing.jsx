@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
-import { useProducts } from '../../hooks/useProducts';
-import { apiRequest } from '../../lib/api';
+import { useProducts, loadDemoProducts, saveDemoProducts } from '../../hooks/useProducts';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { toast } from 'sonner';
 
 export default function SupplierPricing() {
@@ -31,8 +31,22 @@ export default function SupplierPricing() {
     });
   };
 
+  const saveDemoTiers = (itemId) => {
+    const next = loadDemoProducts().map(p =>
+      p.id === itemId ? { ...p, bulkTiers: tierMap[itemId] || [] } : p
+    );
+    saveDemoProducts(next);
+    toast.success('Volume discount tiers saved!');
+    refresh();
+  };
+
   const handleSaveProductTiers = async (itemId) => {
     setSavingId(itemId);
+    if (isLocalDemoActive()) {
+      saveDemoTiers(itemId);
+      setSavingId('');
+      return;
+    }
     try {
       await apiRequest(`/products/${itemId}`, {
         method: 'PATCH',
@@ -41,7 +55,11 @@ export default function SupplierPricing() {
       toast.success('Volume discount tiers saved to database!');
       refresh();
     } catch (err) {
-      toast.error(err.message || 'Could not update tiers');
+      if (isApiUnavailable(err)) {
+        saveDemoTiers(itemId);
+      } else {
+        toast.error(err.message || 'Could not update tiers');
+      }
     } finally {
       setSavingId('');
     }

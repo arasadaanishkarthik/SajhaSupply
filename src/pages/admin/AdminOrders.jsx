@@ -1,9 +1,47 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Search, Download, History } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { orders as seedOrders } from '../../data/orders';
 import { Badge } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
+
+const DEMO_DISPUTES_KEY = 'sajha_demo_disputes_v1';
+
+const getDemoOrders = () =>
+  seedOrders.map((o) => ({
+    ...o,
+    orderNumber: o.orderNumber || o.id.toUpperCase(),
+    orderType: o.orderType || o.type || 'collective',
+    totalAmount: o.totalAmount ?? o.totalCost ?? 0,
+    totalSavings: o.totalSavings ?? o.savings ?? 0,
+  }));
+
+const getDemoDisputes = () => {
+  try {
+    const raw = localStorage.getItem(DEMO_DISPUTES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch { /* ignore */ }
+  const seeded = [
+    {
+      id: 'disp-1',
+      orderNumber: 'ORD-002',
+      reason: '2 bags of Basmati Rice had minor outer packaging tear at Shivpur drop',
+      status: 'open',
+      createdAt: '2026-11-26T10:30:00.000Z',
+    },
+  ];
+  try { localStorage.setItem(DEMO_DISPUTES_KEY, JSON.stringify(seeded)); } catch { /* ignore */ }
+  return seeded;
+};
+
+const DEMO_AUDIT_LOGS = [
+  { id: 'log-1', action: 'SUPPLIER_VERIFIED', actorName: 'Admin Anish', details: 'Verified ITC Foods Division KYC documents', createdAt: '2026-11-28T09:15:00.000Z' },
+  { id: 'log-2', action: 'COLLECTIVE_POOL_CLOSED', actorName: 'System', details: 'Rampur Cooking Oil Pool reached 100% threshold', createdAt: '2026-11-27T16:40:00.000Z' },
+];
 
 export default function AdminOrders() {
   const { t } = useTranslation();
@@ -16,8 +54,19 @@ export default function AdminOrders() {
   const [resolutionNotes, setResolutionNotes] = useState({});
   const [loading, setLoading] = useState(true);
 
+  const loadLocal = useCallback(() => {
+    setOrders(getDemoOrders());
+    setDisputes(getDemoDisputes());
+    setAuditLogs(DEMO_AUDIT_LOGS);
+  }, []);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      loadLocal();
+      setLoading(false);
+      return;
+    }
     try {
       const [ordRes, dispRes, logRes] = await Promise.all([
         apiRequest('/admin/orders'),
@@ -28,11 +77,15 @@ export default function AdminOrders() {
       setDisputes(Array.isArray(dispRes) ? dispRes : []);
       setAuditLogs(Array.isArray(logRes) ? logRes : []);
     } catch (err) {
-      toast.error(err.message || 'Could not load admin orders');
+      if (isApiUnavailable(err)) {
+        loadLocal();
+      } else {
+        toast.error(err.message || 'Could not load admin orders');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadLocal]);
 
   useEffect(() => {
     loadAll();
@@ -62,8 +115,20 @@ export default function AdminOrders() {
   };
 
   const resolveDispute = async (id, status) => {
+    const note = resolutionNotes[id]?.trim() || `Marked ${status} by administrator`;
+    const resolveLocal = () => {
+      const updated = getDemoDisputes().map((d) =>
+        d.id === id ? { ...d, status, resolutionNote: note } : d,
+      );
+      try { localStorage.setItem(DEMO_DISPUTES_KEY, JSON.stringify(updated)); } catch { /* ignore */ }
+      setDisputes(updated);
+      toast.success(`Dispute marked ${status}`);
+    };
+    if (isLocalDemoActive()) {
+      resolveLocal();
+      return;
+    }
     try {
-      const note = resolutionNotes[id]?.trim() || `Marked ${status} by administrator`;
       await apiRequest(`/admin/disputes/${id}`, {
         method: 'PATCH',
         body: { status, resolutionNote: note },
@@ -71,7 +136,11 @@ export default function AdminOrders() {
       toast.success(`Dispute marked ${status}`);
       loadAll();
     } catch (err) {
-      toast.error(err.message || 'Could not update dispute');
+      if (isApiUnavailable(err)) {
+        resolveLocal();
+      } else {
+        toast.error(err.message || 'Could not update dispute');
+      }
     }
   };
 

@@ -1,36 +1,87 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Star, FileText } from 'lucide-react';
-import { apiRequest, getApiBase, getAuthToken } from '../../lib/api';
+import { apiRequest, getApiBase, getAuthToken, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { suppliers as seedSuppliers } from '../../data/suppliers';
 import { toast } from 'sonner';
+
+const DEMO_SUPPLIERS_KEY = 'sajha_demo_suppliers_v1';
+
+const getDemoSuppliers = () => {
+  try {
+    const raw = localStorage.getItem(DEMO_SUPPLIERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch { /* ignore */ }
+  const normalized = seedSuppliers.map((s) => ({
+    ...s,
+    company: s.name,
+    name: s.contact,
+    supplierDescription: s.description,
+    productCategories: s.categories,
+    verificationStatus: s.verified ? 'verified' : 'pending',
+  }));
+  try { localStorage.setItem(DEMO_SUPPLIERS_KEY, JSON.stringify(normalized)); } catch { /* ignore */ }
+  return normalized;
+};
 
 export default function AdminSuppliers() {
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const loadLocal = useCallback(() => {
+    setList(getDemoSuppliers());
+  }, []);
+
   const loadSuppliers = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      loadLocal();
+      setLoading(false);
+      return;
+    }
     try {
       const data = await apiRequest('/admin/users?role=supplier');
       setList(Array.isArray(data) ? data : []);
     } catch (err) {
-      toast.error(err.message || 'Could not load suppliers');
+      if (isApiUnavailable(err)) {
+        loadLocal();
+      } else {
+        toast.error(err.message || 'Could not load suppliers');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadLocal]);
 
   useEffect(() => {
     loadSuppliers();
   }, [loadSuppliers]);
 
+  const toggleDemoVerify = (s, next) => {
+    const updated = getDemoSuppliers().map((item) => (item.id === s.id ? { ...item, verificationStatus: next } : item));
+    try { localStorage.setItem(DEMO_SUPPLIERS_KEY, JSON.stringify(updated)); } catch { /* ignore */ }
+    setList(updated);
+    toast.success(`Supplier ${next}`);
+  };
+
   const toggleVerify = async (s) => {
     const next = s.verificationStatus === 'verified' ? 'rejected' : 'verified';
+    if (isLocalDemoActive()) {
+      toggleDemoVerify(s, next);
+      return;
+    }
     try {
       await apiRequest(`/admin/users/${s.id}/verify`, { method: 'PATCH', body: { verificationStatus: next } });
       toast.success(`Supplier ${next}`);
       loadSuppliers();
     } catch (err) {
-      toast.error(err.message || 'Action failed');
+      if (isApiUnavailable(err)) {
+        toggleDemoVerify(s, next);
+      } else {
+        toast.error(err.message || 'Action failed');
+      }
     }
   };
 

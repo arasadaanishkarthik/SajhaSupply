@@ -20,7 +20,7 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { dashboardStats } from '../../data/aiInsights';
 import { orders as demoOrders } from '../../data/orders';
 import { suppliers as demoSuppliers } from '../../data/suppliers';
@@ -37,6 +37,13 @@ export default function AdminOverview() {
   useEffect(() => {
     let active = true;
 
+    if (isLocalDemoActive()) {
+      setData(null);
+      setApiError('');
+      setLoading(false);
+      return () => { active = false; };
+    }
+
     apiRequest('/admin/overview')
       .then((result) => {
         if (active) setData(result);
@@ -44,7 +51,7 @@ export default function AdminOverview() {
       .catch((error) => {
         if (active) {
           setData(null);
-          setApiError(error.message || 'Live admin metrics could not be loaded.');
+          setApiError(isApiUnavailable(error) ? '' : (error.message || 'Live admin metrics could not be loaded.'));
         }
       })
       .finally(() => {

@@ -1,31 +1,71 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, X, Users, MapPin } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { groupOrders as seedGroupOrders } from '../../data/groupOrders';
 import { Badge, ProgressBar } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
+
+const DEMO_GROUPS_KEY = 'sajha_demo_group_orders_v1';
+
+function getDemoGroups() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_GROUPS_KEY) || 'null');
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+  } catch {
+    // ignore
+  }
+  return seedGroupOrders;
+}
 
 export default function SupplierBulkRequests() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const loadLocal = useCallback(() => {
+    setRequests(
+      getDemoGroups().map(g => ({ ...g, unit: g.unit || 'units' }))
+    );
+  }, []);
+
   const loadRequests = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      loadLocal();
+      setLoading(false);
+      return;
+    }
     try {
       const data = await apiRequest('/group-orders?mine=true');
       setRequests(Array.isArray(data) ? data : []);
     } catch (err) {
-      toast.error(err.message || 'Could not load bulk requests');
+      if (isApiUnavailable(err)) {
+        loadLocal();
+      } else {
+        toast.error(err.message || 'Could not load bulk requests');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadLocal]);
 
   useEffect(() => {
     loadRequests();
   }, [loadRequests]);
 
+  const applyDemoAction = (id, action) => {
+    const nextStatus = action === 'accept' ? 'confirmed' : action === 'processing' ? 'processing' : 'rejected';
+    const next = getDemoGroups().map(g => (g.id === id ? { ...g, status: nextStatus } : g));
+    localStorage.setItem(DEMO_GROUPS_KEY, JSON.stringify(next));
+    setRequests(next.map(g => ({ ...g, unit: g.unit || 'units' })));
+    toast.success(action === 'accept' ? 'Bulk order confirmed & stock reserved!' : action === 'processing' ? 'Marked as processing' : 'Bulk request declined');
+  };
+
   const handleAction = async (id, action) => {
+    if (isLocalDemoActive()) {
+      applyDemoAction(id, action);
+      return;
+    }
     try {
       await apiRequest(`/group-orders/${id}/supplier-action`, {
         method: 'POST',
@@ -34,7 +74,11 @@ export default function SupplierBulkRequests() {
       toast.success(action === 'accept' ? 'Bulk order confirmed & stock reserved!' : action === 'processing' ? 'Marked as processing' : 'Bulk request declined');
       loadRequests();
     } catch (err) {
-      toast.error(err.message || 'Action failed');
+      if (isApiUnavailable(err)) {
+        applyDemoAction(id, action);
+      } else {
+        toast.error(err.message || 'Action failed');
+      }
     }
   };
 

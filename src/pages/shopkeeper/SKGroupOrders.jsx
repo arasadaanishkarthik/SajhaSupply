@@ -1,11 +1,48 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Plus, Users, Calendar, CheckCircle2, MapPin, XCircle, RotateCcw } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { groupOrders as seedGroupOrders } from '../../data/groupOrders';
 import { useProducts } from '../../hooks/useProducts';
 import { useAuth } from '../../context/AuthContext';
 import { Badge, ProgressBar, Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
+
+const DEMO_GROUPS_KEY = 'sajha_demo_group_orders_v1';
+
+function normalizeDemoGroup(go) {
+  const unit = go.unit || 'units';
+  const remainingQty = Math.max(0, (go.targetQty || 0) - (go.currentQty || 0));
+  const village = go.village || go.villages?.[0]?.villageName || 'Rampur';
+  return {
+    ...go,
+    unit,
+    village,
+    remainingQty,
+    effectiveBulkPrice: go.effectiveBulkPrice ?? go.bulkPrice,
+    myContribution: go.myContribution || 0,
+    personalSavings: go.personalSavings || 0,
+  };
+}
+
+function loadDemoGroups() {
+  try {
+    const raw = localStorage.getItem(DEMO_GROUPS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(normalizeDemoGroup);
+    }
+  } catch {
+    // ignore storage parse error
+  }
+  const seeded = seedGroupOrders.map(normalizeDemoGroup);
+  localStorage.setItem(DEMO_GROUPS_KEY, JSON.stringify(seeded));
+  return seeded;
+}
+
+function saveDemoGroups(list) {
+  localStorage.setItem(DEMO_GROUPS_KEY, JSON.stringify(list));
+}
 
 export default function SKGroupOrders() {
   const { currentUser } = useAuth();
@@ -28,8 +65,28 @@ export default function SKGroupOrders() {
     description: '',
   });
 
+  const filterDemoList = useCallback(
+    (list) =>
+      list
+        .filter((g) => filter === 'all' || g.status === filter)
+        .filter((g) => {
+          if (!villageFilter.trim()) return true;
+          const q = villageFilter.trim().toLowerCase();
+          return (
+            (g.village || '').toLowerCase().includes(q) ||
+            (g.villages || []).some((v) => (v.villageName || '').toLowerCase().includes(q))
+          );
+        }),
+    [filter, villageFilter]
+  );
+
   const loadGroups = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      setOrdersList(filterDemoList(loadDemoGroups()));
+      setLoading(false);
+      return;
+    }
     try {
       const qs = new URLSearchParams();
       if (filter !== 'all') qs.set('status', filter);
@@ -38,15 +95,51 @@ export default function SKGroupOrders() {
       const data = await apiRequest(`/group-orders${query}`);
       setOrdersList(Array.isArray(data) ? data : []);
     } catch (err) {
-      toast.error(err.message || 'Could not load collective orders');
+      if (isApiUnavailable(err)) {
+        setOrdersList(filterDemoList(loadDemoGroups()));
+      } else {
+        toast.error(err.message || 'Could not load collective orders');
+      }
     } finally {
       setLoading(false);
     }
-  }, [filter, villageFilter]);
+  }, [filter, villageFilter, filterDemoList]);
 
   useEffect(() => {
     loadGroups();
   }, [loadGroups]);
+
+  const demoJoin = (parsedQty) => {
+    const myVillage = currentUser?.village || 'Rampur';
+    const next = loadDemoGroups().map((g) => {
+      if (g.id !== joinModal.id) return g;
+      const newQty = g.currentQty + parsedQty;
+      const newContribution = (g.myContribution || 0) + parsedQty;
+      const existingVillage = (g.villages || []).find(
+        (v) => v.villageName?.toLowerCase() === myVillage.toLowerCase()
+      );
+      const nextVillages = existingVillage
+        ? g.villages.map((v) =>
+            v.villageName?.toLowerCase() === myVillage.toLowerCase()
+              ? { ...v, qty: v.qty + parsedQty, shopkeepers: v.shopkeepers + (g.myContribution ? 0 : 1) }
+              : v
+          )
+        : [...(g.villages || []), { villageId: `v-${Date.now()}`, villageName: myVillage, qty: parsedQty, shopkeepers: 1 }];
+      return normalizeDemoGroup({
+        ...g,
+        currentQty: newQty,
+        status: newQty >= g.targetQty ? 'target_achieved' : g.status,
+        myContribution: newContribution,
+        personalSavings: newContribution * (g.savingsPerUnit || 0),
+        villages: nextVillages,
+      });
+    });
+    saveDemoGroups(next);
+    setOrdersList(filterDemoList(next));
+    toast.success(`Joined! Added ${parsedQty} units to ${joinModal.productName}`);
+    setJoinModal(null);
+    setQty('');
+  };
 
   const handleJoin = async () => {
     const parsedQty = Number(qty);
@@ -55,6 +148,11 @@ export default function SKGroupOrders() {
       return;
     }
     setSubmitting(true);
+    if (isLocalDemoActive()) {
+      demoJoin(parsedQty);
+      setSubmitting(false);
+      return;
+    }
     try {
       await apiRequest(`/group-orders/${joinModal.id}/join`, {
         method: 'POST',
@@ -65,30 +163,122 @@ export default function SKGroupOrders() {
       setQty('');
       loadGroups();
     } catch (err) {
-      toast.error(err.message || 'Failed to join collective order');
+      if (isApiUnavailable(err)) {
+        demoJoin(parsedQty);
+      } else {
+        toast.error(err.message || 'Failed to join collective order');
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  const demoWithdraw = (id) => {
+    const next = loadDemoGroups().map((g) => {
+      if (g.id !== id) return g;
+      const removeQty = g.myContribution || 0;
+      return normalizeDemoGroup({
+        ...g,
+        currentQty: Math.max(0, g.currentQty - removeQty),
+        myContribution: 0,
+        personalSavings: 0,
+      });
+    });
+    saveDemoGroups(next);
+    setOrdersList(filterDemoList(next));
+    toast.success('Withdrawn from collective order');
+  };
+
   const handleWithdraw = async (id) => {
+    if (isLocalDemoActive()) {
+      demoWithdraw(id);
+      return;
+    }
     try {
       await apiRequest(`/group-orders/${id}/withdraw`, { method: 'POST' });
       toast.success('Withdrawn from collective order');
       loadGroups();
     } catch (err) {
-      toast.error(err.message || 'Could not withdraw');
+      if (isApiUnavailable(err)) {
+        demoWithdraw(id);
+      } else {
+        toast.error(err.message || 'Could not withdraw');
+      }
     }
   };
 
+  const demoCancel = (id) => {
+    const next = loadDemoGroups().map((g) =>
+      g.id === id ? normalizeDemoGroup({ ...g, status: 'cancelled' }) : g
+    );
+    saveDemoGroups(next);
+    setOrdersList(filterDemoList(next));
+    toast.success('Collective order cancelled');
+  };
+
   const handleCancel = async (id) => {
+    if (isLocalDemoActive()) {
+      demoCancel(id);
+      return;
+    }
     try {
       await apiRequest(`/group-orders/${id}/cancel`, { method: 'POST', body: { reason: 'Cancelled by organizer' } });
       toast.success('Collective order cancelled');
       loadGroups();
     } catch (err) {
-      toast.error(err.message || 'Could not cancel group order');
+      if (isApiUnavailable(err)) {
+        demoCancel(id);
+      } else {
+        toast.error(err.message || 'Could not cancel group order');
+      }
     }
+  };
+
+  const demoCreate = (productId) => {
+    const prod = products.find((p) => p.id === productId) || products[0];
+    const target = Number(newOrder.targetQty) || 200;
+    const initial = Number(newOrder.initialQty) || 25;
+    const myVillage = currentUser?.village || 'Rampur';
+    const savingsPerUnit = Math.max(0, (prod?.unitPrice || 100) - (prod?.bulkPrice || 85));
+    const created = normalizeDemoGroup({
+      id: `go-${Date.now()}`,
+      title: newOrder.title?.trim() || `${prod?.name || 'Collective'} Pool`,
+      productId: prod?.id || productId,
+      productName: prod?.name || 'Collective Product',
+      productVariant: prod?.variant || '1 Unit',
+      unit: prod?.unit || 'units',
+      supplierId: prod?.supplierId || 's1',
+      supplierName: prod?.supplier || 'Verified Supplier',
+      status: initial >= target ? 'target_achieved' : 'active',
+      targetQty: target,
+      currentQty: initial,
+      unitPrice: prod?.unitPrice || 100,
+      bulkPrice: prod?.bulkPrice || 85,
+      savingsPerUnit,
+      deadline: newOrder.deadline,
+      deliveryMode: newOrder.deliveryMode,
+      createdBy: currentUser?.id || 'u1',
+      createdAt: new Date().toISOString().slice(0, 10),
+      village: myVillage,
+      myContribution: initial,
+      personalSavings: initial * savingsPerUnit,
+      villages: [{ villageId: 'v-demo', villageName: myVillage, qty: initial, shopkeepers: 1 }],
+      description: newOrder.description?.trim() || 'Collective village procurement pool.',
+    });
+    const next = [created, ...loadDemoGroups()];
+    saveDemoGroups(next);
+    setOrdersList(filterDemoList(next));
+    toast.success('Collective group order published!');
+    setCreateModal(false);
+    setNewOrder({
+      productId: '',
+      title: '',
+      targetQty: 200,
+      initialQty: 25,
+      deadline: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+      deliveryMode: 'collection_point',
+      description: '',
+    });
   };
 
   const handleCreate = async (e) => {
@@ -99,6 +289,11 @@ export default function SKGroupOrders() {
       return;
     }
     setSubmitting(true);
+    if (isLocalDemoActive()) {
+      demoCreate(productId);
+      setSubmitting(false);
+      return;
+    }
     try {
       await apiRequest('/group-orders', {
         method: 'POST',
@@ -116,7 +311,11 @@ export default function SKGroupOrders() {
       setCreateModal(false);
       loadGroups();
     } catch (err) {
-      toast.error(err.message || 'Could not create collective order');
+      if (isApiUnavailable(err)) {
+        demoCreate(productId);
+      } else {
+        toast.error(err.message || 'Could not create collective order');
+      }
     } finally {
       setSubmitting(false);
     }

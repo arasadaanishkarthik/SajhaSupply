@@ -1,7 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { users as seedUsers } from '../../data/users';
 import { toast } from 'sonner';
+
+const DEMO_USERS_KEY = 'sajha_demo_users_v1';
+
+const getDemoUsers = () => {
+  try {
+    const raw = localStorage.getItem(DEMO_USERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch { /* ignore */ }
+  const normalized = seedUsers.map((u) => ({
+    ...u,
+    verificationStatus: u.verificationStatus || (u.isVerified ? 'verified' : 'pending'),
+    isSuspended: Boolean(u.isSuspended),
+  }));
+  try { localStorage.setItem(DEMO_USERS_KEY, JSON.stringify(normalized)); } catch { /* ignore */ }
+  return normalized;
+};
 
 export default function AdminUsers() {
   const [userList, setUserList] = useState([]);
@@ -9,8 +29,26 @@ export default function AdminUsers() {
   const [roleFilter, setRoleFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
+  const loadLocal = useCallback(() => {
+    const q = search.trim().toLowerCase();
+    const list = getDemoUsers().filter((u) => {
+      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (q) {
+        const hay = `${u.name} ${u.email} ${u.village || ''} ${u.location || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    setUserList(list);
+  }, [roleFilter, search]);
+
   const loadUsers = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      loadLocal();
+      setLoading(false);
+      return;
+    }
     try {
       const qs = new URLSearchParams();
       if (roleFilter !== 'all') qs.set('role', roleFilter);
@@ -18,28 +56,53 @@ export default function AdminUsers() {
       const data = await apiRequest(`/admin/users?${qs.toString()}`);
       setUserList(Array.isArray(data) ? data : []);
     } catch (err) {
-      toast.error(err.message || 'Could not load users');
+      if (isApiUnavailable(err)) {
+        loadLocal();
+      } else {
+        toast.error(err.message || 'Could not load users');
+      }
     } finally {
       setLoading(false);
     }
-  }, [roleFilter, search]);
+  }, [roleFilter, search, loadLocal]);
 
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
 
+  const updateDemoUser = (id, patch) => {
+    const all = getDemoUsers().map((u) => (u.id === id ? { ...u, ...patch } : u));
+    try { localStorage.setItem(DEMO_USERS_KEY, JSON.stringify(all)); } catch { /* ignore */ }
+    loadLocal();
+  };
+
   const toggleVerify = async (u) => {
     const next = u.verificationStatus === 'verified' ? 'rejected' : 'verified';
+    if (isLocalDemoActive()) {
+      updateDemoUser(u.id, { verificationStatus: next });
+      toast.success(`Verification updated to ${next}`);
+      return;
+    }
     try {
       await apiRequest(`/admin/users/${u.id}/verify`, { method: 'PATCH', body: { verificationStatus: next } });
       toast.success(`Verification updated to ${next}`);
       loadUsers();
     } catch (err) {
-      toast.error(err.message || 'Update failed');
+      if (isApiUnavailable(err)) {
+        updateDemoUser(u.id, { verificationStatus: next });
+        toast.success(`Verification updated to ${next}`);
+      } else {
+        toast.error(err.message || 'Update failed');
+      }
     }
   };
 
   const toggleSuspend = async (u) => {
+    if (isLocalDemoActive()) {
+      updateDemoUser(u.id, { isSuspended: !u.isSuspended });
+      toast.success(u.isSuspended ? 'Account reactivated' : 'Account suspended');
+      return;
+    }
     try {
       await apiRequest(`/admin/users/${u.id}/suspend`, {
         method: 'PATCH',
@@ -48,7 +111,12 @@ export default function AdminUsers() {
       toast.success(u.isSuspended ? 'Account reactivated' : 'Account suspended');
       loadUsers();
     } catch (err) {
-      toast.error(err.message || 'Action failed');
+      if (isApiUnavailable(err)) {
+        updateDemoUser(u.id, { isSuspended: !u.isSuspended });
+        toast.success(u.isSuspended ? 'Account reactivated' : 'Account suspended');
+      } else {
+        toast.error(err.message || 'Action failed');
+      }
     }
   };
 

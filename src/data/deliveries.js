@@ -217,3 +217,41 @@ export const deliveries = [
     ],
   },
 ];
+
+export const DEMO_DELIVERIES_KEY = 'sajha_demo_deliveries_v1';
+
+const normalizeDeliveryRecord = (d, idx = 0) => ({
+  ...d,
+  taskCode: d.taskCode || `DEL-${String(idx + 1).padStart(3, '0')}`,
+  productSummary: d.productSummary || d.productName || 'Collective FMCG Dispatch',
+  totalUnits: d.totalUnits ?? d.qty ?? 100,
+  deliveryMode: d.deliveryMode || (String(d.dropLocation || '').toLowerCase().includes('hub') ? 'common_hub' : 'individual'),
+  status: String(d.status || 'assigned').replaceAll('-', '_'),
+  proofOfDelivery: d.proofOfDelivery || (String(d.status) === 'delivered' ? { recipientName: 'Hub Coordinator', notes: d.notes || 'Delivered' } : undefined),
+});
+
+export function loadDemoDeliveries() {
+  try {
+    const raw = localStorage.getItem(DEMO_DELIVERIES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(normalizeDeliveryRecord);
+    }
+  } catch { /* ignore */ }
+  const seeded = deliveries.map(normalizeDeliveryRecord);
+  try { localStorage.setItem(DEMO_DELIVERIES_KEY, JSON.stringify(seeded)); } catch { /* ignore */ }
+  return seeded;
+}
+
+export function saveDemoDeliveries(list) {
+  try {
+    localStorage.setItem(DEMO_DELIVERIES_KEY, JSON.stringify(list));
+  } catch { /* ignore */ }
+}
+
+export function updateDemoDelivery(id, patch) {
+  const list = loadDemoDeliveries();
+  const next = list.map((d) => ((d.id === id || d._id === id) ? { ...d, ...patch } : d));
+  saveDemoDeliveries(next);
+  return next;
+}

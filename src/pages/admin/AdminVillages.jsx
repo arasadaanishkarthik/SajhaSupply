@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MapPin, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { villages as demoVillages } from '../../data/villages';
 import { Modal } from '../../components/common/UIComponents';
@@ -24,7 +24,7 @@ export default function AdminVillages() {
   });
 
   const loadVillages = useCallback(async () => {
-    if (currentUser?.isLocalDemo) {
+    if (currentUser?.isLocalDemo || isLocalDemoActive()) {
       setList(demoVillages);
       setLoading(false);
       return;
@@ -34,8 +34,12 @@ export default function AdminVillages() {
       const res = await apiRequest('/admin/villages');
       setList(Array.isArray(res) ? res : []);
     } catch (err) {
-      toast.error(err.message || 'Could not load village hubs');
-      setList([]);
+      if (isApiUnavailable(err)) {
+        setList(demoVillages);
+      } else {
+        toast.error(err.message || 'Could not load village hubs');
+        setList([]);
+      }
     } finally {
       setLoading(false);
     }

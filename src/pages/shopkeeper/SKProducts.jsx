@@ -136,7 +136,10 @@ export default function SKProducts() {
                 src={resolveMediaUrl(p.image)}
                 alt={p.name}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                onError={e => { e.target.src = `https://placehold.co/300x200/E8F2EA/174C38?text=${encodeURIComponent(p.name[0])}`; }}
+                onError={e => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="#E8F2EA"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#174C38" font-family="sans-serif" font-size="22" font-weight="bold">${p.name.slice(0, 18)}</text></svg>`)}`;
+                }}
               />
               <span className="absolute top-2 left-2 bg-white/90 backdrop-blur-sm text-forest-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-white/80">
                 MOQ: {p.minBulkQty}

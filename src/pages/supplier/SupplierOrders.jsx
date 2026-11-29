@@ -1,8 +1,41 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
+import { orders as seedOrders } from '../../data/orders';
 import { Badge, Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
+
+const DEMO_SUPPLIER_ORDERS_KEY = 'sajha_demo_supplier_orders_v1';
+const DEMO_PARTNERS = [
+  { id: 'u3', name: 'Sunil Verma', vehicleNumber: 'UP32 AK 1234' },
+  { id: 'u3b', name: 'Rajesh Yadav', vehicleNumber: 'UP32 BT 8821' },
+];
+
+function loadDemoSupplierOrders() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_SUPPLIER_ORDERS_KEY) || 'null');
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+  } catch {
+    // ignore
+  }
+  const mapped = seedOrders.map(o => ({
+    ...o,
+    orderNumber: o.invoiceNo || o.id,
+    subtotalAmount: o.totalAmount,
+    shopkeeper: { name: 'Ramesh Kumar Yadav', village: o.village || 'Rampur' },
+    items: [
+      {
+        productId: o.productId,
+        productName: o.productName,
+        quantity: o.qty,
+        fulfilledQuantity: o.qty,
+        unit: 'units',
+      },
+    ],
+  }));
+  localStorage.setItem(DEMO_SUPPLIER_ORDERS_KEY, JSON.stringify(mapped));
+  return mapped;
+}
 
 export default function SupplierOrders() {
   const { t } = useTranslation();
@@ -14,8 +47,18 @@ export default function SupplierOrders() {
   const [partialQtyMap, setPartialQtyMap] = useState({});
   const [loading, setLoading] = useState(true);
 
+  const loadLocal = useCallback(() => {
+    setOrderList(loadDemoSupplierOrders());
+    setPartners(DEMO_PARTNERS);
+  }, []);
+
   const loadData = useCallback(async () => {
     setLoading(true);
+    if (isLocalDemoActive()) {
+      loadLocal();
+      setLoading(false);
+      return;
+    }
     try {
       const [ordersRes, partnersRes] = await Promise.all([
         apiRequest('/orders'),
@@ -24,11 +67,15 @@ export default function SupplierOrders() {
       setOrderList(Array.isArray(ordersRes) ? ordersRes : []);
       setPartners(Array.isArray(partnersRes) ? partnersRes : []);
     } catch (err) {
-      toast.error(err.message || 'Could not load orders');
+      if (isApiUnavailable(err)) {
+        loadLocal();
+      } else {
+        toast.error(err.message || 'Could not load orders');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadLocal]);
 
   useEffect(() => {
     loadData();
@@ -36,7 +83,18 @@ export default function SupplierOrders() {
 
   const filtered = filter === 'all' ? orderList : orderList.filter(o => o.status === filter);
 
+  const updateDemoStatus = (id, status) => {
+    const next = loadDemoSupplierOrders().map(o => (o.id === id ? { ...o, status } : o));
+    localStorage.setItem(DEMO_SUPPLIER_ORDERS_KEY, JSON.stringify(next));
+    setOrderList(next);
+    toast.success(`Order updated to ${status}`);
+  };
+
   const updateStatus = async (id, status, extra = {}) => {
+    if (isLocalDemoActive()) {
+      updateDemoStatus(id, status);
+      return;
+    }
     try {
       await apiRequest(`/orders/${id}/supplier-action`, {
         method: 'POST',
@@ -45,7 +103,11 @@ export default function SupplierOrders() {
       toast.success(`Order updated to ${status}`);
       loadData();
     } catch (err) {
-      toast.error(err.message || 'Could not update order');
+      if (isApiUnavailable(err)) {
+        updateDemoStatus(id, status);
+      } else {
+        toast.error(err.message || 'Could not update order');
+      }
     }
   };
 
