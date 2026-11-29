@@ -210,10 +210,7 @@ class EmptyView extends StatelessWidget {
                 style: const TextStyle(fontSize: 12, color: SajhaColors.muted),
               ),
             ],
-            if (action != null) ...[
-              const SizedBox(height: 16),
-              action!,
-            ],
+            if (action != null) ...[const SizedBox(height: 16), action!],
           ],
         ),
       ),

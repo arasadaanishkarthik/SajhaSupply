@@ -24,6 +24,7 @@ const indianStates = [
 const roles = [
   { value: 'shopkeeper', label: 'Shopkeeper', icon: '🏪', desc: 'Buy products for my rural village store' },
   { value: 'supplier', label: 'Supplier', icon: '🏭', desc: 'Provide bulk FMCG products to villages (requires admin approval)' },
+  { value: 'delivery', label: 'Delivery Partner', icon: '🚚', desc: 'Deliver orders in my local area (requires admin verification)' },
 ];
 
 export default function RegisterPage() {
@@ -46,7 +47,13 @@ export default function RegisterPage() {
     state: 'Uttar Pradesh',
     pinCode: '',
     shopName: '',
+    shopType: 'Kirana',
     company: '',
+    businessType: 'Distributor',
+    businessDescription: '',
+    vehicleType: '',
+    vehicleNumber: '',
+    licenseNumber: '',
     role: 'shopkeeper',
   });
   const { currentUser, isLoading, register, loginWithGoogle, checkUsernameAvailability } = useAuth();
@@ -287,15 +294,50 @@ export default function RegisterPage() {
                 {step === 2 && (
                   <>
                     {form.role === 'shopkeeper' ? (
-                      <div>
-                        <label htmlFor="register-shop" className="label">Kirana / Shop Name</label>
-                        <input id="register-shop" className="input" placeholder="e.g. Yadav General Store" value={form.shopName} onChange={(event) => updateField('shopName', event.target.value)} />
-                      </div>
+                      <>
+                        <div>
+                          <label htmlFor="register-shop" className="label">Shop Name</label>
+                          <input id="register-shop" className="input" value={form.shopName} onChange={(event) => updateField('shopName', event.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="register-shop-type" className="label">Shop Type</label>
+                          <input id="register-shop-type" className="input" value={form.shopType} onChange={(event) => updateField('shopType', event.target.value)} required />
+                        </div>
+                      </>
+                    ) : form.role === 'supplier' ? (
+                      <>
+                        <div>
+                          <label htmlFor="register-company" className="label">Company Name</label>
+                          <input id="register-company" className="input" value={form.company} onChange={(event) => updateField('company', event.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="register-supplier-type" className="label">Supplier Type</label>
+                          <input id="register-supplier-type" className="input" value={form.businessType} onChange={(event) => updateField('businessType', event.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="register-address" className="label">Business Address</label>
+                          <input id="register-address" className="input" value={form.address} onChange={(event) => updateField('address', event.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="register-business-description" className="label">Business Description (Optional)</label>
+                          <textarea id="register-business-description" className="input min-h-20" value={form.businessDescription} onChange={(event) => updateField('businessDescription', event.target.value)} maxLength={1000} />
+                        </div>
+                      </>
                     ) : (
-                      <div>
-                        <label htmlFor="register-company" className="label">Company / Distributorship Name</label>
-                        <input id="register-company" className="input" placeholder="e.g. Bharat Agro Distributors" value={form.company} onChange={(event) => updateField('company', event.target.value)} required />
-                      </div>
+                      <>
+                        <div>
+                          <label htmlFor="register-vehicle-type" className="label">Vehicle Type</label>
+                          <input id="register-vehicle-type" className="input" value={form.vehicleType} onChange={(event) => updateField('vehicleType', event.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="register-vehicle-number" className="label">Vehicle Number</label>
+                          <input id="register-vehicle-number" className="input" value={form.vehicleNumber} onChange={(event) => updateField('vehicleNumber', event.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="register-license-number" className="label">Driving License Number</label>
+                          <input id="register-license-number" className="input" value={form.licenseNumber} onChange={(event) => updateField('licenseNumber', event.target.value)} required />
+                        </div>
+                      </>
                     )}
                     <div>
                       <label htmlFor="register-village" className="label">Village / Town Hub</label>
@@ -310,6 +352,10 @@ export default function RegisterPage() {
                       <select id="register-state" className="input" value={form.state} onChange={(event) => updateField('state', event.target.value)}>
                         {indianStates.map((state) => <option key={state} value={state}>{state}</option>)}
                       </select>
+                    </div>
+                    <div>
+                      <label htmlFor="register-pincode" className="label">PIN Code</label>
+                      <input id="register-pincode" className="input" value={form.pinCode} onChange={(event) => updateField('pinCode', event.target.value.replace(/[^\d]/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} required />
                     </div>
                   </>
                 )}

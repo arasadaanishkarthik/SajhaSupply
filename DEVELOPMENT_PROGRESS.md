@@ -16,9 +16,9 @@
 - [x] React production build (Vite production compilation completed)
 - [x] Backend JavaScript syntax check
 - [ ] MongoDB-backed API/end-to-end verification
-- [ ] Android dependency resolution and APK build
+- [x] Android dependency resolution, debug/release APK builds, and device launch
 
-React production compilation succeeded after running outside the restricted filesystem sandbox. Backend JavaScript syntax checks succeeded. No MongoDB-backed flow or Android build is claimed as working: MongoDB URI/JWT secret are not provided and Flutter executable was not found on PATH. The supplied directory also has no `.git` metadata, so no Git commit could be created.
+Flutter dependency resolution, widget tests, debug and release APK builds, and launch on the connected Moto G86 Power 5G (Android 16) succeeded. Flutter analysis reports only informational deprecation notices for Flutter's Material/Cupertino library split; `flutter analyze --no-pub --no-fatal-infos` exits successfully. The configured MongoDB Atlas connection was verified without changing records; live registration was not tested because no real Supabase registration session was used. Backend integration tests use `MongoMemoryServer`. Supabase remains the canonical authentication provider, so backend-issued JWT secrets are not part of this configuration.
 
 ## EmailJS integration
 

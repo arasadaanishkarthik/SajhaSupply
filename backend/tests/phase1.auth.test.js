@@ -71,10 +71,28 @@ describe('Phase 1: Supabase JWT Verification, Profile Sync, Legacy Migration & I
     const syncRes = await request(app)
       .post('/api/auth/sync-profile')
       .set('Authorization', `Bearer ${skToken}`)
-      .send({ name: 'Kiran Shop', role: 'shopkeeper', village: 'Rampur' });
+      .send({ name: 'Kiran Shop' });
     assert.equal(syncRes.status, 201);
     assert.equal(syncRes.body.data.user.supabaseUserId, 'supa-sk-1');
-    assert.equal(syncRes.body.data.user.role, 'shopkeeper');
+    assert.equal(syncRes.body.data.user.role, null);
+
+    const registered = await request(app)
+      .post('/api/auth/register/shopkeeper')
+      .set('Authorization', `Bearer ${skToken}`)
+      .send({
+        username: 'kiran_shop',
+        name: 'Kiran Shop',
+        phone: '9876543210',
+        shopName: 'Kiran General Store',
+        shopType: 'Kirana',
+        village: 'Rampur',
+        district: 'Sitapur',
+        state: 'Uttar Pradesh',
+        pinCode: '261001',
+      });
+    assert.equal(registered.status, 201);
+    assert.equal(registered.body.data.user.role, 'shopkeeper');
+    assert.equal(registered.body.data.user.businessProfile.shopName, 'Kiran General Store');
 
     const meRes = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${skToken}`);
     assert.equal(meRes.status, 200);
@@ -121,7 +139,7 @@ describe('Phase 1: Supabase JWT Verification, Profile Sync, Legacy Migration & I
     const linked = await request(app)
       .post('/api/auth/sync-profile')
       .set('Authorization', `Bearer ${verifiedToken}`)
-      .send({ role: 'shopkeeper' });
+      .send({});
     assert.equal(linked.status, 200);
     assert.equal(linked.body.data.linkedLegacy, true);
     assert.equal(linked.body.data.user.role, 'admin');

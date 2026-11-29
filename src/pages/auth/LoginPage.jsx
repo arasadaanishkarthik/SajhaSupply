@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, Leaf, ArrowRight, Sparkles, ShieldCheck, Check } from 'lucide-react';
@@ -19,8 +19,17 @@ const fieldFade = {
   show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } },
 };
 
+const LOGIN_ROLES = {
+  shopkeeper: 'Shopkeeper',
+  supplier: 'Supplier',
+  delivery: 'Delivery Partner',
+  admin: 'Admin',
+};
+
 export default function LoginPage() {
   const { t } = useTranslation();
+  const { role: routeRole } = useParams();
+  const expectedRole = LOGIN_ROLES[routeRole] ? routeRole : null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -40,7 +49,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const localDemoEnabled = import.meta.env.VITE_ENABLE_LOCAL_DEMO !== 'false';
 
-  if (!isLoading && currentUser) {
+  if (!isLoading && currentUser && (!expectedRole || currentUser.role === expectedRole)) {
     return <Navigate to={getPostAuthRoute(currentUser)} replace />;
   }
 
@@ -48,7 +57,7 @@ export default function LoginPage() {
     event.preventDefault();
     setLoading(true);
     try {
-      const result = await login(email, password);
+      const result = await login(email, password, expectedRole);
       if (!result.success) {
         toast.error(result.error || 'Login failed');
         return;
@@ -77,6 +86,10 @@ export default function LoginPage() {
   };
 
   const handleLocalDemoQuickLogin = (credential) => {
+    if (expectedRole && credential.role !== expectedRole) {
+      toast.error(`This is not a ${LOGIN_ROLES[expectedRole]} account.`);
+      return;
+    }
     setSelectedRole(credential.role);
     setEmail(credential.email);
     setPassword(credential.password);
@@ -150,8 +163,14 @@ export default function LoginPage() {
           <motion.div variants={cardStagger} initial="hidden" animate="show" className="relative z-10">
             <motion.div variants={fieldFade} className="flex items-start justify-between gap-2 mb-6">
               <div>
-                <h1 className="text-2xl font-bold text-[#17251F] mb-1 tracking-tight">{t('auth.welcomeBack')}</h1>
-                <p className="text-[#64746B] text-xs sm:text-sm">{t('auth.signInSubtitle')}</p>
+                <h1 className="text-2xl font-bold text-[#17251F] mb-1 tracking-tight">
+                  {expectedRole ? `${LOGIN_ROLES[expectedRole]} Login` : t('auth.welcomeBack')}
+                </h1>
+                <p className="text-[#64746B] text-xs sm:text-sm">
+                  {currentUser && expectedRole && currentUser.role !== expectedRole
+                    ? `You are signed in as ${LOGIN_ROLES[currentUser.role] || 'another role'}. Sign in with a ${LOGIN_ROLES[expectedRole]} account to continue.`
+                    : t('auth.signInSubtitle')}
+                </p>
               </div>
               <LanguageSelector compact />
             </motion.div>
@@ -231,7 +250,7 @@ export default function LoginPage() {
               </motion.div>
             </form>
 
-            <motion.div variants={fieldFade} className="mt-4">
+            {!expectedRole && <motion.div variants={fieldFade} className="mt-4">
               <button
                 type="button"
                 onClick={handleGoogleLogin}
@@ -243,7 +262,7 @@ export default function LoginPage() {
                 </svg>
                 {googleLoading ? t('common.loading') : t('auth.continueWithGoogle')}
               </button>
-            </motion.div>
+            </motion.div>}
 
             {localDemoEnabled && (
               <motion.div variants={fieldFade} className="mt-6 pt-6 border-t border-forest-100/80">
@@ -254,7 +273,7 @@ export default function LoginPage() {
                   Offline preview accounts; these do not authenticate with the backend.
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {demoCredentials.map((credential) => {
+                  {demoCredentials.filter((credential) => !expectedRole || credential.role === expectedRole).map((credential) => {
                     const selected = selectedRole === credential.role;
                     return (
                       <motion.button
@@ -286,7 +305,7 @@ export default function LoginPage() {
                   <ShieldCheck className="w-3.5 h-3.5 text-forest-600" /> Supabase Demo Accounts
                 </p>
                 <div className="grid grid-cols-2 gap-2">
-                  {supabaseDemoAccounts.map((account) => (
+                  {supabaseDemoAccounts.filter((account) => !expectedRole || account.role === expectedRole).map((account) => (
                     <button
                       key={account.role}
                       type="button"
@@ -307,10 +326,27 @@ export default function LoginPage() {
               </motion.div>
             )}
 
-            <motion.p variants={fieldFade} className="text-center text-xs text-[#64746B] mt-6">
-              Don&apos;t have an account?{' '}
-              <Link to="/register" className="text-forest-700 font-bold hover:underline">Register here</Link>
-            </motion.p>
+            {!expectedRole && (
+              <motion.div variants={fieldFade} className="mt-6 pt-5 border-t border-forest-100/80 text-center">
+                <p className="text-[10px] uppercase tracking-wider font-bold text-[#64746B] mb-2">Role-specific login</p>
+                <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
+                  {Object.entries(LOGIN_ROLES).map(([role, label]) => (
+                    <Link key={role} to={`/login/${role}`} className="text-xs text-forest-700 font-semibold hover:underline">{label}</Link>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
+            {expectedRole === 'admin' ? (
+              <motion.p variants={fieldFade} className="text-center text-[11px] text-[#64746B] mt-6">
+                Admin accounts are provisioned by an authorized administrator.
+              </motion.p>
+            ) : (
+              <motion.p variants={fieldFade} className="text-center text-xs text-[#64746B] mt-6">
+                Don&apos;t have an account?{' '}
+                <Link to="/register" className="text-forest-700 font-bold hover:underline">Register here</Link>
+              </motion.p>
+            )}
           </motion.div>
         </motion.div>
       </div>

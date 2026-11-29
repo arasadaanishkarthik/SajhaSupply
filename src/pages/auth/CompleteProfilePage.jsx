@@ -79,6 +79,7 @@ export default function CompleteProfilePage() {
     profilePhotoUrl: '',
     company: '',
     businessType: 'Wholesale Trader',
+    businessDescription: '',
     productCategories: [],
     verificationDocumentUrls: [],
   });
@@ -101,6 +102,7 @@ export default function CompleteProfilePage() {
       profilePhotoUrl: prev.profilePhotoUrl || currentUser.profilePhotoUrl || '',
       company: prev.company || currentUser.company || '',
       businessType: prev.businessType || currentUser.businessType || 'Wholesale Trader',
+      businessDescription: prev.businessDescription || currentUser.supplierProfile?.businessDescription || currentUser.supplierDescription || '',
       productCategories: prev.productCategories.length ? prev.productCategories : (currentUser.productCategories || []),
       verificationDocumentUrls: prev.verificationDocumentUrls.length ? prev.verificationDocumentUrls : (currentUser.verificationDocumentUrls || []),
     }));
@@ -188,7 +190,9 @@ export default function CompleteProfilePage() {
   const validateForm = () => {
     const nextErrors = {};
     if (!selectedRole) nextErrors.role = 'Please select whether you are registering as a Shopkeeper or Supplier.';
-    if (form.username.trim() && !/^[a-z0-9][a-z0-9_]{2,23}$/.test(form.username.trim().toLowerCase())) {
+    if (!form.username.trim()) {
+      nextErrors.username = 'A unique username is required.';
+    } else if (!/^[a-z0-9][a-z0-9_]{2,23}$/.test(form.username.trim().toLowerCase())) {
       nextErrors.username = 'Use 3–24 lowercase letters, numbers, or underscores.';
     }
     if (form.name.trim().length < 2) nextErrors.name = 'Full name is required (min 2 characters).';
@@ -232,18 +236,16 @@ export default function CompleteProfilePage() {
 
     setSubmitting(true);
     try {
-      if (form.username.trim()) {
-        const avail = await checkUsernameAvailability(form.username.trim()).catch(() => ({ available: true }));
-        if (avail && avail.available === false) {
-          setErrors((prev) => ({ ...prev, username: 'This username is already taken.' }));
-          setSubmitting(false);
-          return;
-        }
+      const avail = await checkUsernameAvailability(form.username.trim()).catch(() => ({ available: true }));
+      if (avail && avail.available === false) {
+        setErrors((prev) => ({ ...prev, username: 'This username is already taken.' }));
+        setSubmitting(false);
+        return;
       }
 
       const payload = {
         role: selectedRole,
-        ...(form.username.trim() ? { username: form.username.trim().toLowerCase() } : {}),
+        username: form.username.trim().toLowerCase(),
         name: form.name.trim(),
         phone: normalizeMobile(form.phone),
         address: form.address.trim(),
@@ -261,6 +263,7 @@ export default function CompleteProfilePage() {
           : {
               company: form.company.trim(),
               businessType: form.businessType.trim(),
+              businessDescription: form.businessDescription.trim(),
               productCategories: form.productCategories,
               verificationDocumentUrls: form.verificationDocumentUrls,
             }),
@@ -431,13 +434,14 @@ export default function CompleteProfilePage() {
                   </div>
 
                   <div>
-                    <label className="label">Username (Optional · Unique Handle)</label>
+                    <label className="label">Username (Unique Handle) *</label>
                     <input
                       className="input lowercase"
                       value={form.username}
                       onChange={(e) => setField('username', e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                       placeholder="e.g. yadav_kirana"
                       maxLength={24}
+                      required
                     />
                     {errors.username && <p className="text-[11px] text-red-600 mt-1">{errors.username}</p>}
                   </div>
@@ -630,6 +634,18 @@ export default function CompleteProfilePage() {
                         />
                       </label>
                     </div>
+                  </div>
+                )}
+
+                {selectedRole === 'supplier' && (
+                  <div>
+                    <label className="label">Business Description (Optional)</label>
+                    <textarea
+                      className="input min-h-20"
+                      value={form.businessDescription}
+                      onChange={(e) => setField('businessDescription', e.target.value)}
+                      maxLength={1000}
+                    />
                   </div>
                 )}
 

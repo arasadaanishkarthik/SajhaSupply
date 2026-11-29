@@ -115,11 +115,17 @@ describe('Phase 8: Security, Username Login, Language Persistence, MOQ, Expiry, 
     const adminToken = await signSupabaseTestJwt({ sub: 'adm-8', email: 'adm8@example.com', emailVerified: true });
 
     const supToken = await signSupabaseTestJwt({ sub: 'sup-8', email: 'sup8@example.com', emailVerified: true });
-    await request(app).post('/api/auth/sync-profile').set('Authorization', `Bearer ${supToken}`).send({
-      role: 'supplier',
+    await request(app).post('/api/auth/register/supplier').set('Authorization', `Bearer ${supToken}`).send({
+      username: 'trusted_dist',
       name: 'Trusted Distributor',
-      company: 'Agro Co',
+      phone: '9876543210',
+      companyName: 'Agro Co',
+      supplierType: 'Wholesale Trader',
+      businessAddress: 'Main Market Road',
       village: 'Lucknow',
+      district: 'Lucknow',
+      state: 'Uttar Pradesh',
+      pinCode: '226001',
     });
     const supDoc = await User.findOneAndUpdate(
       { supabaseUserId: 'sup-8' },
@@ -165,11 +171,16 @@ describe('Phase 8: Security, Username Login, Language Persistence, MOQ, Expiry, 
     const docUrl = pdfRes.body.data.url;
 
     const skToken = await signSupabaseTestJwt({ sub: 'sk-8', email: 'sk8@example.com', emailVerified: true });
-    await request(app).post('/api/auth/sync-profile').set('Authorization', `Bearer ${skToken}`).send({
-      role: 'shopkeeper',
+    await request(app).post('/api/auth/register/shopkeeper').set('Authorization', `Bearer ${skToken}`).send({
+      username: 'safe_buyer',
       name: 'Buyer <img src=x onerror=alert(1)>',
+      phone: '9876543210',
       shopName: 'Safe Store',
+      shopType: 'Kirana',
       village: 'Rampur',
+      district: 'Sitapur',
+      state: 'Uttar Pradesh',
+      pinCode: '261001',
     });
 
     const anonDoc = await request(app).get(docUrl);
@@ -231,10 +242,17 @@ describe('Phase 8: Security, Username Login, Language Persistence, MOQ, Expiry, 
     const adminToken = await signSupabaseTestJwt({ sub: 'adm-9', email: 'adm9@example.com', emailVerified: true });
 
     const supToken = await signSupabaseTestJwt({ sub: 'sup-9', email: 'sup9@example.com', emailVerified: true });
-    await request(app).post('/api/auth/sync-profile').set('Authorization', `Bearer ${supToken}`).send({
-      role: 'supplier',
+    await request(app).post('/api/auth/register/supplier').set('Authorization', `Bearer ${supToken}`).send({
+      username: 'supplier_nine',
       name: 'Sup Nine',
-      company: 'Nine Foods',
+      phone: '9876543210',
+      companyName: 'Nine Foods',
+      supplierType: 'Wholesale Trader',
+      businessAddress: 'Nine Foods Warehouse',
+      village: 'Lucknow',
+      district: 'Lucknow',
+      state: 'Uttar Pradesh',
+      pinCode: '226001',
     });
     await User.updateOne({ supabaseUserId: 'sup-9' }, { $set: { verificationStatus: 'verified', accountStatus: 'active' } });
 
@@ -245,10 +263,16 @@ describe('Phase 8: Security, Username Login, Language Persistence, MOQ, Expiry, 
     const productId = prod.body.data.id;
 
     const skToken = await signSupabaseTestJwt({ sub: 'sk-9', email: 'sk9@example.com', emailVerified: true });
-    const skSync = await request(app).post('/api/auth/sync-profile').set('Authorization', `Bearer ${skToken}`).send({
-      role: 'shopkeeper',
+    const skSync = await request(app).post('/api/auth/register/shopkeeper').set('Authorization', `Bearer ${skToken}`).send({
+      username: 'shop_nine',
       name: 'Shop Nine',
+      phone: '9876543210',
+      shopName: 'Nine Shop',
+      shopType: 'Kirana',
       village: 'Rampur',
+      district: 'Sitapur',
+      state: 'Uttar Pradesh',
+      pinCode: '261001',
     });
 
     // Create group order & simulate deadline expiry sweep

@@ -46,5 +46,16 @@ All protected API routes validate **Supabase access tokens** via `jose` against 
 - `npm run seed` — seed real catalog products (`isDemo: false`)
 - `npm run seed:demo` — repeatable demo MongoDB seed (`ENABLE_DEMO_ACCOUNTS=true`, non-production only)
 - `npm run seed:supabase-demo` — provision & link real Supabase Auth demo users (requires server-only `SUPABASE_SECRET_KEY`)
-- `npm run link-admin` — link an existing or new admin account to a Supabase UID (`ADMIN_EMAIL` + `ADMIN_SUPABASE_UID`)
+- `npm run create-admin` — securely create an admin profile (`ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD`)
+- `npm run link-admin` — link an existing or new admin account to a Supabase UID (`ADMIN_EMAIL`, `ADMIN_USERNAME`, and `ADMIN_SUPABASE_UID`)
 - `npm test` — run backend integration tests (`mongodb-memory-server` + RS256 `jose` JWT verification)
+
+## Role registration
+
+The authenticated Supabase session is the source of the account email and identity. Registration requests cannot choose their role outside the endpoint:
+
+- `POST /api/auth/register/shopkeeper` — username, name, phone, shop name/type, village, district, state, and PIN code
+- `POST /api/auth/register/supplier` — username, name, phone, company name/type, business address, village, district, state, and PIN code
+- `POST /api/auth/register/delivery` — username, name, phone, vehicle/license details, village, district, state, and PIN code
+
+All three save to the shared MongoDB `users` collection. Supplier and delivery applications remain pending verification. Admin accounts have no public registration endpoint and must be provisioned by an authorized backend operator.

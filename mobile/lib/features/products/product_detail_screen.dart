@@ -419,7 +419,9 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                 onPressed: p.stock <= 0 || _adding ? null : () => _addToCart(p),
                 icon: const Icon(Icons.add_shopping_cart_rounded),
                 label: Text(
-                  _adding ? l10n.loading : '${l10n.addToCart} ($_qty ${p.unit})',
+                  _adding
+                      ? l10n.loading
+                      : '${l10n.addToCart} ($_qty ${p.unit})',
                 ),
               ),
             ],

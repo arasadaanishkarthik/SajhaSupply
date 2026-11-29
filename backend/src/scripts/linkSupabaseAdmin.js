@@ -10,10 +10,14 @@ import User from '../models/User.js';
 async function linkAdmin() {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const name = (process.env.ADMIN_NAME || 'SajhaSupply Admin').trim();
+  const username = process.env.ADMIN_USERNAME?.trim().toLowerCase();
   const supabaseUserId = process.env.ADMIN_SUPABASE_UID?.trim();
 
-  if (!email || !supabaseUserId) {
-    throw new Error('Set ADMIN_EMAIL and ADMIN_SUPABASE_UID in backend/.env before running link-admin.');
+  if (!email || !username || !supabaseUserId) {
+    throw new Error('Set ADMIN_EMAIL, ADMIN_USERNAME, and ADMIN_SUPABASE_UID in backend/.env before running link-admin.');
+  }
+  if (!/^[a-z0-9][a-z0-9_]{2,23}$/.test(username)) {
+    throw new Error('ADMIN_USERNAME must be 3-24 lowercase letters, numbers, or underscores.');
   }
 
   await connectDatabase();
@@ -23,8 +27,15 @@ async function linkAdmin() {
       if (existing.role !== 'admin') {
         throw new Error('Refusing to promote a non-admin account automatically.');
       }
+      if (existing.username && existing.username !== username) {
+        throw new Error('That admin account already has a different username.');
+      }
+      const usernameTaken = await User.exists({ username, _id: { $ne: existing._id } });
+      if (usernameTaken) throw new Error('ADMIN_USERNAME is already in use.');
       existing.supabaseUserId = supabaseUserId;
       existing.authProvider = 'supabase';
+      existing.username = username;
+      existing.profileCompleted = true;
       existing.isEmailVerified = true;
       existing.accountStatus = 'active';
       await existing.save();
@@ -37,7 +48,9 @@ async function linkAdmin() {
       authProvider: 'supabase',
       name,
       email,
+      username,
       role: 'admin',
+      profileCompleted: true,
       accountStatus: 'active',
       isEmailVerified: true,
       verificationStatus: 'verified',

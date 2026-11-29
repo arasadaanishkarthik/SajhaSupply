@@ -161,9 +161,32 @@ class _SajhaSupplyAppState extends ConsumerState<SajhaSupplyApp> {
       final session = data.session;
       if (event == AuthChangeEvent.signedIn && session != null) {
         try {
-          final user = await ref
+          // Check if we already have a fully-completed user in state.
+          // If so, skip the syncProfile network call to avoid a re-login
+          // resetting the router to /complete-profile.
+          final existing = ref.read(currentUserProvider);
+          if (existing != null &&
+              existing.profileCompleted &&
+              existing.role != null &&
+              existing.role!.isNotEmpty) {
+            // Already loaded from me() or previous sync – just route correctly.
+            if (mounted) {
+              ref.read(routerProvider).go(routeForUser(existing));
+            }
+            return;
+          }
+
+          // Try the backend /auth/me first to get the full profile.
+          // Falls back to syncProfile if the user is new (no DB record yet).
+          AppUser? user;
+          try {
+            user = await ref.read(authRepositoryProvider).me();
+          } catch (_) {}
+
+          user ??= await ref
               .read(authRepositoryProvider)
               .syncProfile(accessToken: session.accessToken);
+
           if (mounted) {
             ref.read(currentUserProvider.notifier).state = user;
             ref.read(routerProvider).go(routeForUser(user));
