@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { apiRequest, LOCAL_DEMO_USER_KEY, onAuthExpired } from '../lib/api';
 import { getAuthRedirectUrl, supabase } from '../lib/supabase';
 import { users as localDemoUsers } from '../data/users';
+import i18n, { setAppLanguage } from '../i18n';
 
 const AuthContext = createContext(null);
 const USER_CACHE_KEY = 'sajha_user';
@@ -44,6 +45,9 @@ export function AuthProvider({ children }) {
     if (user && mode === 'supabase') {
       localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
       localStorage.removeItem(LOCAL_DEMO_USER_KEY);
+      if (user.preferredLanguage && ['en', 'te', 'hi'].includes(user.preferredLanguage)) {
+        setAppLanguage(user.preferredLanguage);
+      }
     } else if (user && mode === 'local_demo') {
       localStorage.setItem(LOCAL_DEMO_USER_KEY, JSON.stringify(user));
       localStorage.removeItem(USER_CACHE_KEY);
@@ -209,13 +213,38 @@ export function AuthProvider({ children }) {
     };
   }, [refreshMe, loadSupabaseDemoAccounts, navigate, persistUser, syncMongoProfile, handleOAuthPostSyncRedirect]);
 
-  // Real Supabase Email/Password Login
-  const login = async (email, password) => {
+  // Supports Email + Password (via Supabase directly) AND Username + Password (via secure non-enumerating Express broker)
+  const login = async (identifier, password) => {
     localStorage.removeItem(LOCAL_DEMO_USER_KEY);
     localStorage.removeItem(PENDING_ONBOARDING_KEY);
     sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
+    const trimmed = String(identifier || '').trim();
+
+    if (!trimmed.includes('@')) {
+      try {
+        const res = await apiRequest('/auth/username-login', {
+          method: 'POST',
+          auth: false,
+          body: { username: trimmed.toLowerCase(), password },
+        });
+        const { session } = res;
+        const { data: supaData, error: setErr } = await supabase.auth.setSession({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        });
+        if (setErr) {
+          return { success: false, error: setErr.message || 'Could not establish session' };
+        }
+        const activeSession = supaData?.session || session;
+        const user = await syncMongoProfile(activeSession);
+        return { success: true, user };
+      } catch (err) {
+        return { success: false, error: err.message || 'Invalid username or password' };
+      }
+    }
+
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: trimmed,
       password,
     });
     if (error) {
@@ -228,6 +257,12 @@ export function AuthProvider({ children }) {
       await supabase.auth.signOut();
       return { success: false, error: syncErr.message || 'Could not load SajhaSupply profile' };
     }
+  };
+
+  const checkUsernameAvailability = async (username) => {
+    return apiRequest(`/auth/check-username?username=${encodeURIComponent(username.trim().toLowerCase())}`, {
+      auth: false,
+    });
   };
 
   // Preserved Local Demo Mode (Offline/Mock Backup — never accepted as real auth by backend APIs)
@@ -250,7 +285,6 @@ export function AuthProvider({ children }) {
     return { success: true, user: demoProfile };
   };
 
-  // Google OAuth via Supabase (never auto-assigns shopkeeper; first-time users route to /complete-profile)
   const loginWithGoogle = async () => {
     localStorage.removeItem(LOCAL_DEMO_USER_KEY);
     localStorage.removeItem(PENDING_ONBOARDING_KEY);
@@ -272,12 +306,28 @@ export function AuthProvider({ children }) {
     localStorage.removeItem(LOCAL_DEMO_USER_KEY);
     sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
     const safeRole = ['shopkeeper', 'supplier'].includes(payload.role) ? payload.role : 'shopkeeper';
+    const normalizedUsername = String(payload.username || '').trim().toLowerCase();
+
+    if (normalizedUsername) {
+      const avail = await checkUsernameAvailability(normalizedUsername);
+      if (!avail.valid) {
+        return { success: false, error: avail.reason || 'Invalid username format' };
+      }
+      if (!avail.available) {
+        return { success: false, error: 'That username is already taken' };
+      }
+    }
+
     const onboarding = {
+      username: normalizedUsername || undefined,
+      preferredLanguage: ['en', 'te', 'hi'].includes(i18n.language) ? i18n.language : 'en',
       name: payload.name,
       phone: payload.mobile || payload.phone || '',
+      address: payload.address || '',
       village: payload.village || '',
       district: payload.district || '',
       state: payload.state || '',
+      pinCode: payload.pinCode || '',
       shopName: payload.shopName || '',
       company: payload.company || '',
       role: safeRole,
@@ -291,6 +341,7 @@ export function AuthProvider({ children }) {
         emailRedirectTo: getAuthRedirectUrl('/login'),
         data: {
           full_name: payload.name,
+          ...(normalizedUsername ? { username: normalizedUsername } : {}),
           requested_role: safeRole,
         },
       },
@@ -325,8 +376,14 @@ export function AuthProvider({ children }) {
     const res = await apiRequest('/auth/complete-profile', {
       method: 'POST',
       tokenOverride: token,
-      body: payload,
+      body: {
+        preferredLanguage: ['en', 'te', 'hi'].includes(i18n.language) ? i18n.language : 'en',
+        ...payload,
+      },
     });
+    if (res.user?.username) {
+      await supabase.auth.updateUser({ data: { username: res.user.username } }).catch(() => {});
+    }
     const hydrated = { ...res.user, isLocalDemo: false };
     persistUser(hydrated, 'supabase');
     return hydrated;
@@ -378,9 +435,27 @@ export function AuthProvider({ children }) {
       method: 'PATCH',
       body: payload,
     });
+    if (payload.username && updated?.username) {
+      await supabase.auth.updateUser({ data: { username: updated.username } }).catch(() => {});
+    }
     const hydrated = { ...updated, isLocalDemo: false };
     persistUser(hydrated, 'supabase');
     return hydrated;
+  };
+
+  const verifyEmail = async (tokenHash) => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session) {
+      await refreshMe();
+      return { verified: true };
+    }
+    if (tokenHash) {
+      const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' });
+      if (error) throw new Error(error.message);
+      await refreshMe();
+      return { verified: true };
+    }
+    throw new Error('Verification link is invalid or expired.');
   };
 
   const resendVerification = async () => {
@@ -417,6 +492,7 @@ export function AuthProvider({ children }) {
         supabaseDemoEnabled,
         supabaseDemoAccounts,
         login,
+        checkUsernameAvailability,
         localDemoLogin,
         loginWithGoogle,
         register,
@@ -425,6 +501,7 @@ export function AuthProvider({ children }) {
         logout,
         updateProfile,
         refreshMe,
+        verifyEmail,
         resendVerification,
         sendPasswordReset,
         updatePassword,

@@ -12,6 +12,7 @@ import AboutPage from './pages/public/AboutPage';
 import HowItWorksPage from './pages/public/HowItWorksPage';
 import FeaturesPage from './pages/public/FeaturesPage';
 import ExplorePage from './pages/public/ExplorePage';
+import ProductDetailPage from './pages/public/ProductDetailPage';
 import ContactPage from './pages/public/ContactPage';
 
 // Auth
@@ -65,6 +66,7 @@ export default function App() {
               <Route path="/how-it-works" element={<HowItWorksPage />} />
               <Route path="/features" element={<FeaturesPage />} />
               <Route path="/explore" element={<ExplorePage />} />
+              <Route path="/products/:id" element={<ProductDetailPage />} />
               <Route path="/contact" element={<ContactPage />} />
             </Route>
 

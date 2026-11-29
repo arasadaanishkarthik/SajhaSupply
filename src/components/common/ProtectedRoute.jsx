@@ -14,7 +14,6 @@ export default function ProtectedRoute({ children, role }) {
 
   if (!currentUser) return <Navigate to="/login" replace />;
 
-  // Enforce first-time profile setup & supplier verification for real Supabase accounts
   if (!currentUser.isLocalDemo) {
     if (!currentUser.profileCompleted || !currentUser.role) {
       return <Navigate to="/complete-profile" replace />;
@@ -27,6 +26,18 @@ export default function ProtectedRoute({ children, role }) {
         currentUser.verificationStatus !== 'verified')
     ) {
       return <Navigate to="/supplier/pending-verification" replace />;
+    }
+    if (currentUser.role === 'delivery' && currentUser.verificationStatus !== 'verified') {
+      return (
+        <div className="min-h-screen bg-[#F8FAF8] flex items-center justify-center p-4">
+          <div className="glass-card max-w-md p-8 text-center space-y-3 border border-white/80 shadow-xl">
+            <h1 className="text-xl font-bold text-[#17251F]">Delivery Partner Approval Pending</h1>
+            <p className="text-xs text-[#64746B]">
+              Your delivery partner account status is <strong>{currentUser.verificationStatus}</strong>. Admin verification is required before accessing delivery assignments.
+            </p>
+          </div>
+        </div>
+      );
     }
   }
 

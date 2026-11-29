@@ -4,11 +4,28 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'services/supabase_service.dart';
 
-const tokenStorage = FlutterSecureStorage();
 const apiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
   defaultValue: 'http://10.0.2.2:5000/api',
 );
+
+final apiOrigin = apiBaseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+
+String resolveMediaUrl(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return '';
+  final trimmed = raw.trim();
+  if (trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/')) {
+    return '$apiOrigin$trimmed';
+  }
+  return '$apiOrigin/$trimmed';
+}
+
+const tokenStorage = FlutterSecureStorage();
 
 final authExpiredSignalProvider = StateProvider<int>((ref) => 0);
 
@@ -16,34 +33,44 @@ final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
       baseUrl: apiBaseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 15),
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
       headers: {'Content-Type': 'application/json'},
     ),
   );
+
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) async {
-        final isLocalDemo = await tokenStorage.read(key: 'local_demo_mode');
-        if (isLocalDemo != 'true') {
-          final supabaseToken =
-              SupabaseService.currentSession?.accessToken ??
-              await tokenStorage.read(key: 'auth_token');
-          if (supabaseToken != null && supabaseToken.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $supabaseToken';
-          }
+        final isDemo =
+            (await tokenStorage.read(key: 'local_demo_mode')) == 'true';
+        if (isDemo) {
+          return handler.next(options);
+        }
+        String? token;
+        try {
+          token = SupabaseService.currentSession?.accessToken;
+        } catch (_) {}
+        token ??= await tokenStorage.read(key: 'auth_token');
+        if (token != null && token.isNotEmpty) {
+          options.headers['Authorization'] = 'Bearer $token';
         }
         handler.next(options);
       },
-      onError: (error, handler) async {
-        if (error.response?.statusCode == 401 &&
-            !error.requestOptions.path.contains('/auth/sync-profile') &&
-            !error.requestOptions.path.contains('/auth/demo-accounts')) {
-          await tokenStorage.deleteAll();
-          await SupabaseService.clientOrNull?.auth.signOut().catchError((_) {});
-          ref.read(authExpiredSignalProvider.notifier).state++;
+      onError: (e, handler) async {
+        if (e.response?.statusCode == 401) {
+          final isDemo =
+              (await tokenStorage.read(key: 'local_demo_mode')) == 'true';
+          if (!isDemo) {
+            await tokenStorage.delete(key: 'auth_token');
+            await tokenStorage.delete(key: 'auth_role');
+            await tokenStorage.delete(key: 'auth_user');
+            await tokenStorage.delete(key: 'auth_profile');
+            ref.read(authExpiredSignalProvider.notifier).state++;
+          }
         }
-        handler.next(error);
+        handler.next(e);
       },
     ),
   );
@@ -51,18 +78,29 @@ final dioProvider = Provider<Dio>((ref) {
 });
 
 String apiMessage(Object error) {
-  if (error is! DioException) return error.toString();
-
-  final responseData = error.response?.data;
-  if (responseData is Map) {
-    final message = responseData['message'];
-    if (message is String && message.isNotEmpty) return message;
+  if (error is DioException) {
+    final data = error.response?.data;
+    if (data is Map) {
+      final errors = data['errors'];
+      if (errors is List && errors.isNotEmpty) {
+        final first = errors.first;
+        if (first is Map && first['msg'] != null) {
+          return first['msg'].toString();
+        }
+      }
+      if (data['message'] != null && data['message'].toString().isNotEmpty) {
+        return data['message'].toString();
+      }
+      if (data['error'] != null && data['error'].toString().isNotEmpty) {
+        return data['error'].toString();
+      }
+    }
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.connectionError) {
+      return 'Unable to reach SajhaSupply server ($apiBaseUrl). Check your connection or API_BASE_URL.';
+    }
+    return error.message ?? 'Network error';
   }
-
-  if (error.response == null) {
-    return 'Cannot reach SajhaSupply. Check that the backend is running and '
-        'API_BASE_URL is reachable from this device.';
-  }
-
-  return 'SajhaSupply request failed (${error.response?.statusCode ?? 'unknown'}).';
+  return error.toString().replaceFirst('Exception: ', '');
 }

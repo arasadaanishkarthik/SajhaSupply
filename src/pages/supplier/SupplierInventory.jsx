@@ -263,6 +263,15 @@ export default function SupplierInventory() {
               </label>
             </div>
           </div>
+          <div>
+            <label className="label">Product Description</label>
+            <textarea
+              className="input h-20 resize-none text-xs"
+              placeholder="Packaging, shelf life, quality grades..."
+              value={form.description}
+              onChange={e => setForm({ ...form, description: e.target.value })}
+            />
+          </div>
           <div className="flex gap-3 pt-3">
             <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary flex-1">Cancel</button>
             <button type="submit" disabled={saving} className="btn-primary flex-1">{saving ? 'Saving...' : editingItem ? 'Save Changes' : 'Create Product'}</button>

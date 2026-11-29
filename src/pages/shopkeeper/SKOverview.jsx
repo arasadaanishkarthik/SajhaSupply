@@ -1,49 +1,86 @@
-<<<<<<< HEAD
-import { useEffect, useState } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-=======
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ComposedChart, Area, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
->>>>>>> origin/main
 import { TrendingDown, Truck, ShoppingBag, Users, ArrowRight, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
 import { StatCard, Badge, ProgressBar } from '../../components/common/UIComponents';
 import { aiInsights } from '../../data/aiInsights';
+import { groupOrders as demoGroupOrders } from '../../data/groupOrders';
+import { orders as demoOrders } from '../../data/orders';
+
+const formatRupees = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 
 export default function SKOverview() {
   const { currentUser } = useAuth();
   const [orders, setOrders] = useState([]);
   const [groups, setGroups] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [orderSource, setOrderSource] = useState('api');
+  const [groupSource, setGroupSource] = useState('api');
+  const [apiError, setApiError] = useState('');
+
+  const loadShopkeeperData = useCallback(async () => {
+    if (currentUser?.isLocalDemo) {
+      setOrders(demoOrders.filter((order) => order.shopkeeperId === currentUser.id));
+      setGroups(demoGroupOrders.filter((group) => group.villages?.some((village) => village.villageName === currentUser.village)));
+      setOrderSource('demo');
+      setGroupSource('demo');
+      setApiError('Local demo mode is showing sample shopkeeper orders and collective orders.');
+      setLoading(false);
+      return;
+    }
+
+    const [orderResult, groupResult] = await Promise.allSettled([
+      apiRequest('/orders'),
+      apiRequest('/group-orders'),
+    ]);
+
+    const errors = [];
+    if (orderResult.status === 'fulfilled' && Array.isArray(orderResult.value)) {
+      setOrders(orderResult.value);
+      setOrderSource('api');
+    } else {
+      const error = orderResult.status === 'rejected' ? orderResult.reason : null;
+      errors.push(error?.message || 'Orders could not be loaded.');
+      setOrderSource('unavailable');
+      setOrders([]);
+    }
+
+    if (groupResult.status === 'fulfilled' && Array.isArray(groupResult.value)) {
+      setGroups(groupResult.value);
+      setGroupSource('api');
+    } else {
+      const error = groupResult.status === 'rejected' ? groupResult.reason : null;
+      errors.push(error?.message || 'Collective orders could not be loaded.');
+      setGroupSource('unavailable');
+      setGroups([]);
+    }
+
+    setApiError(errors.join(' '));
+    setLoading(false);
+  }, [currentUser]);
 
   useEffect(() => {
-    Promise.all([
-      apiRequest('/orders').catch(() => []),
-      apiRequest('/group-orders').catch(() => []),
-    ]).then(([ordData, grpData]) => {
-      setOrders(Array.isArray(ordData) ? ordData : []);
-      setGroups(Array.isArray(grpData) ? grpData : []);
-    });
-  }, []);
+    loadShopkeeperData();
+  }, [loadShopkeeperData]);
 
-  const totalSavings = orders.reduce((s, o) => s + (o.totalSavings || 0), 0);
-  const pendingDeliveries = orders.filter(o => !['delivered', 'rejected', 'cancelled'].includes(o.status)).length;
-  const activeGOs = groups.filter(go => ['active', 'target_achieved'].includes(go.status)).slice(0, 3);
+  const totalSavings = useMemo(
+    () => orders.reduce((sum, order) => sum + Number(order.totalSavings ?? order.savings ?? 0), 0),
+    [orders],
+  );
+  const pendingDeliveries = orders.filter((order) => !['delivered', 'rejected', 'cancelled'].includes(order.status)).length;
+  const activeGroups = groups.filter((group) => ['active', 'target_achieved'].includes(group.status)).slice(0, 3);
 
   return (
     <div className="space-y-6">
-<<<<<<< HEAD
-      <div className="glass-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-white/80">
-=======
-      {/* Welcome Bar in Frosted Glass */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, ease: 'easeOut' }}
         className="glass-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-white/80"
       >
->>>>>>> origin/main
         <div>
           <div className="text-xs font-bold text-forest-700 uppercase tracking-wider mb-1 flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-forest-600 animate-pulse" /> Shopkeeper Portal
@@ -69,27 +106,26 @@ export default function SKOverview() {
         </motion.div>
       </motion.div>
 
+      <div className="flex flex-wrap gap-2 text-[11px]">
+        <span className="badge border border-gray-200 bg-white text-gray-600">Orders: {orderSource === 'api' ? 'API' : orderSource === 'demo' ? 'Demo preview' : 'Unavailable'}</span>
+        <span className="badge border border-gray-200 bg-white text-gray-600">Group orders: {groupSource === 'api' ? 'API' : groupSource === 'demo' ? 'Demo preview' : 'Unavailable'}</span>
+      </div>
+      {apiError && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          {apiError}
+          <span className="block mt-1">Any local preview records are labeled above and are not live transactions.</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-<<<<<<< HEAD
-        <StatCard title="Total Orders" value={orders.length} icon={ShoppingBag} color="forest" />
-        <StatCard title="Active Group Orders" value={groups.filter(g => ['active', 'target_achieved'].includes(g.status)).length} icon={Users} color="blue" />
-        <StatCard title="Total Savings" value={`₹${totalSavings.toLocaleString()}`} icon={TrendingDown} color="amber" />
-        <StatCard title="Pending Deliveries" value={pendingDeliveries} icon={Truck} color="purple" />
-=======
-        <StatCard title="Total Orders" value={stats.totalOrders} icon={ShoppingBag} color="forest" trend={8} variant="sprout" index={0} />
-        <StatCard title="Active Group Orders" value={stats.activeGroupOrders} icon={Users} color="blue" variant="ripple" index={1} />
-        <StatCard title="Total Savings" value={`₹${stats.totalSavings.toLocaleString()}`} icon={TrendingDown} color="amber" trend={12} variant="harvest" index={2} />
-        <StatCard title="Pending Deliveries" value={stats.pendingDeliveries} icon={Truck} color="purple" variant="glide" index={3} />
->>>>>>> origin/main
+        <StatCard title="Total Orders" value={orders.length} icon={ShoppingBag} color="forest" variant="sprout" index={0} />
+        <StatCard title="Active Group Orders" value={groups.filter((group) => ['active', 'target_achieved'].includes(group.status)).length} icon={Users} color="blue" variant="ripple" index={1} />
+        <StatCard title="Total Savings" value={formatRupees(totalSavings)} icon={TrendingDown} color="amber" variant="harvest" index={2} />
+        <StatCard title="Pending Deliveries" value={pendingDeliveries} icon={Truck} color="purple" variant="glide" index={3} />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
-<<<<<<< HEAD
-        <div className="glass-card p-5 lg:col-span-2 border border-white/80">
-          <div className="flex items-center justify-between mb-4">
-=======
-        {/* Shopkeeper Unique Chart: Composed Area (Savings) + Gradient Bars (Orders) */}
-        <motion.div
+        <motion.section
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.15 }}
@@ -97,24 +133,11 @@ export default function SKOverview() {
           className="glass-card p-5 lg:col-span-2 border border-white/80 transition-shadow duration-300 hover:shadow-card-hover"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
->>>>>>> origin/main
             <div>
               <h3 className="font-bold text-sm text-[#17251F]">Procurement & Savings Activity</h3>
-              <p className="text-xs text-[#64746B]">Monthly order count (bars) vs rupee savings unlocked (area wave)</p>
+              <p className="text-xs text-[#64746B]">Sample monthly order count and savings visualization</p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-semibold">
-              <span className="inline-flex items-center gap-1.5 text-forest-700">
-                <span className="w-2.5 h-2.5 rounded-sm bg-forest-600" /> Orders
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-amber-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Savings
-              </span>
-              <span className="badge bg-forest-50/80 text-forest-700 border border-forest-100">6 Months</span>
-            </div>
-<<<<<<< HEAD
-            <span className="badge bg-forest-50/80 text-forest-700 border border-forest-100">Trend</span>
-=======
->>>>>>> origin/main
+            <span className="badge bg-amber-50 text-amber-800 border border-amber-200">Sample trend</span>
           </div>
           <ResponsiveContainer width="100%" height={220}>
             <ComposedChart data={aiInsights.monthlyActivity}>
@@ -130,116 +153,57 @@ export default function SKOverview() {
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="#e9efeb" vertical={false} />
               <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64746B' }} axisLine={false} tickLine={false} />
-              <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#64746B' }} axisLine={false} tickLine={false} />
-              <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#9A6712' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${v}`} />
+              <YAxis yAxisId="orders" tick={{ fontSize: 11, fill: '#64746B' }} axisLine={false} tickLine={false} />
+              <YAxis yAxisId="savings" orientation="right" tick={{ fontSize: 11, fill: '#9A6712' }} axisLine={false} tickLine={false} tickFormatter={(value) => `₹${value}`} />
               <Tooltip
-<<<<<<< HEAD
-                contentStyle={{ background: 'rgba(255,255,255,0.9)', borderRadius: '12px', fontSize: '12px' }}
-                formatter={(v, n) => [n === 'savings' ? `₹${v}` : v, n === 'savings' ? 'Savings' : 'Orders Placed']}
-=======
-                contentStyle={{ background: 'rgba(255,255,255,0.94)', backdropFilter: 'blur(10px)', borderRadius: '14px', border: '1px solid #d9e8dd', fontSize: '12px', boxShadow: '0 8px 24px rgba(23,76,56,0.1)' }}
-                formatter={(v, n) => [n === 'savings' ? `₹${v.toLocaleString()}` : `${v} orders`, n === 'savings' ? 'Savings Unlocked' : 'Orders Placed']}
->>>>>>> origin/main
+                contentStyle={{ background: 'rgba(255,255,255,0.94)', borderRadius: '14px', border: '1px solid #d9e8dd', fontSize: '12px' }}
+                formatter={(value, name) => [name === 'savings' ? formatRupees(value) : `${value} orders`, name === 'savings' ? 'Sample savings' : 'Sample orders']}
               />
-              <Area
-                yAxisId="right"
-                type="monotone"
-                dataKey="savings"
-                stroke="#D99429"
-                strokeWidth={2.5}
-                fill="url(#skSavingsArea)"
-                dot={{ r: 4, fill: '#F4B860', stroke: '#fff', strokeWidth: 1.5 }}
-                activeDot={{ r: 6 }}
-                animationDuration={1500}
-                animationEasing="ease-out"
-              />
-              <Bar
-                yAxisId="left"
-                dataKey="orders"
-                barSize={24}
-                fill="url(#skOrdersBar)"
-                radius={[8, 8, 2, 2]}
-                animationDuration={1100}
-                animationBegin={200}
-              />
+              <Area yAxisId="savings" type="monotone" dataKey="savings" stroke="#D99429" strokeWidth={2.5} fill="url(#skSavingsArea)" animationDuration={1200} />
+              <Bar yAxisId="orders" dataKey="orders" barSize={24} fill="url(#skOrdersBar)" radius={[8, 8, 2, 2]} animationDuration={1000} />
             </ComposedChart>
           </ResponsiveContainer>
-        </motion.div>
+        </motion.section>
 
-<<<<<<< HEAD
-        <div className="glass-card p-5 border border-white/80 flex flex-col justify-between">
-=======
-        {/* AI Recommendations */}
-        <motion.div
+        <motion.section
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.22 }}
           className="glass-card p-5 border border-white/80 flex flex-col justify-between"
         >
->>>>>>> origin/main
           <div>
             <div className="flex items-center gap-2 mb-3">
-              <motion.div
-                animate={{ rotate: [0, 12, -8, 0] }}
-                transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-                className="w-7 h-7 bg-purple-100/80 rounded-lg flex items-center justify-center text-purple-700"
-              >
-                <Sparkles className="w-4 h-4" />
-<<<<<<< HEAD
-              </div>
+              <span className="w-7 h-7 bg-purple-100/80 rounded-lg flex items-center justify-center text-purple-700"><Sparkles className="w-4 h-4" /></span>
               <h3 className="font-bold text-sm text-[#17251F]">Smart Procurement Tips</h3>
             </div>
+            <p className="text-[11px] text-gray-500 mb-3">Recommendations use project sample data, not your live order history.</p>
             <div className="space-y-2.5">
-              {aiInsights.recommendations.slice(0, 3).map((rec, i) => (
-                <div key={i} className={`p-3 rounded-xl border text-xs ${rec.priority === 'high' ? 'bg-red-50/60 border-red-100' : 'bg-forest-50/60 border-forest-100'}`}>
-                  <div className="font-bold text-[#17251F] mb-0.5">{rec.title}</div>
-                  <div className="text-[#64746B] leading-relaxed line-clamp-2">{rec.description}</div>
-                </div>
-=======
-              </motion.div>
-              <h3 className="font-bold text-sm text-[#17251F]">Smart AI Advice</h3>
-            </div>
-            <div className="space-y-2.5">
-              {aiInsights.recommendations.slice(0, 3).map((rec, i) => (
-                <motion.div
-                  key={i}
-                  initial={{ opacity: 0, x: 10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.25 + i * 0.08 }}
-                  whileHover={{ x: 3 }}
-                  className={`p-3 rounded-xl border text-xs transition-shadow hover:shadow-xs ${
-                    rec.priority === 'high' ? 'bg-red-50/60 border-red-100' : 'bg-forest-50/60 border-forest-100'
-                  }`}
+              {aiInsights.recommendations.slice(0, 3).map((recommendation) => (
+                <div
+                  key={recommendation.title}
+                  className={`p-3 rounded-xl border text-xs ${recommendation.priority === 'high' ? 'bg-red-50/60 border-red-100' : 'bg-forest-50/60 border-forest-100'}`}
                 >
-                  <div className="font-bold text-[#17251F] mb-0.5">{rec.title}</div>
-                  <div className="text-[#64746B] leading-relaxed line-clamp-2">{rec.description}</div>
-                  {rec.saving > 0 && (
-                    <div className="text-forest-700 font-bold mt-1">Unlock ₹{rec.saving.toLocaleString()} savings</div>
-                  )}
-                </motion.div>
->>>>>>> origin/main
+                  <div className="font-bold text-[#17251F] mb-0.5">{recommendation.title}</div>
+                  <div className="text-[#64746B] leading-relaxed line-clamp-2">{recommendation.description}</div>
+                  {recommendation.saving > 0 && <div className="text-forest-700 font-bold mt-1">Sample savings: {formatRupees(recommendation.saving)}</div>}
+                </div>
               ))}
             </div>
           </div>
           <Link to="/dashboard/shopkeeper/ai-insights" className="flex items-center gap-1 text-xs text-forest-700 font-bold mt-3 hover:gap-2 transition-all">
             Open AI Assistant <ArrowRight className="w-3.5 h-3.5" />
           </Link>
-        </motion.div>
+        </motion.section>
       </div>
 
-<<<<<<< HEAD
-      <div className="glass-card p-5 border border-white/80">
-=======
-      {/* Active Group Orders */}
-      <motion.div
+      <motion.section
         initial={{ opacity: 0, y: 16 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.45 }}
         className="glass-card p-5 border border-white/80"
       >
->>>>>>> origin/main
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-4 gap-3">
           <div>
             <h3 className="font-bold text-sm text-[#17251F]">Active Village Group Orders</h3>
             <p className="text-xs text-[#64746B]">Orders currently pooling demand across neighbouring villages</p>
@@ -249,60 +213,52 @@ export default function SKOverview() {
           </Link>
         </div>
         <div className="space-y-3.5">
-<<<<<<< HEAD
-          {activeGOs.map(go => {
-            const pct = Math.min(100, Math.round((go.currentQty / go.targetQty) * 100));
-=======
-          {activeGOs.map((go, i) => {
-            const pct = Math.round((go.currentQty / go.targetQty) * 100);
->>>>>>> origin/main
+          {activeGroups.map((group, index) => {
+            const target = Number(group.targetQty || 0);
+            const current = Number(group.currentQty || 0);
+            const percent = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
             return (
               <motion.div
-                key={go.id}
+                key={group.id || group._id}
                 initial={{ opacity: 0, y: 10 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
-                transition={{ delay: i * 0.07 }}
-                whileHover={{ y: -2, boxShadow: '0 8px 24px rgba(23, 76, 56, 0.08)' }}
-                className="p-4 bg-white/75 rounded-xl border border-forest-100/80 transition-colors hover:border-forest-200"
+                transition={{ delay: index * 0.07 }}
+                whileHover={{ y: -2 }}
+                className="p-4 bg-white/75 rounded-xl border border-forest-100/80"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-2.5">
                   <div>
-                    <div className="font-bold text-sm text-[#17251F]">{go.productName} ({go.productVariant})</div>
+                    <div className="font-bold text-sm text-[#17251F]">{group.productName || group.title} {group.productVariant ? `(${group.productVariant})` : ''}</div>
                     <div className="text-xs text-[#64746B] mt-0.5">
-                      {(go.villages || []).length} collaborating villages · Supplier: {go.supplierName}
+                      {(group.villages || []).length} collaborating villages · Supplier: {group.supplierName || '—'}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="text-[11px] text-[#64746B]">Wholesale Discount</div>
-                    <div className="font-extrabold text-forest-700 text-sm">Save ₹{go.savingsPerUnit}/{go.unit}</div>
+                    <div className="font-extrabold text-forest-700 text-sm">{group.savingsPerUnit ? `Save ${formatRupees(group.savingsPerUnit)}/${group.unit || 'unit'}` : 'Collective price'}</div>
                   </div>
                 </div>
-                <ProgressBar value={go.currentQty} max={go.targetQty} />
+                <ProgressBar value={current} max={target || 1} />
                 <div className="flex justify-between text-[11px] text-[#64746B] mt-1.5">
-                  <span className="font-medium text-[#17251F]">{go.currentQty} of {go.targetQty} units collected ({pct}%)</span>
-                  <span>Closes: {new Date(go.deadline).toLocaleDateString()}</span>
+                  <span className="font-medium text-[#17251F]">{current} of {target || '—'} units collected ({percent}%)</span>
+                  <span>{group.deadline ? `Closes: ${new Date(group.deadline).toLocaleDateString()}` : ''}</span>
                 </div>
               </motion.div>
             );
           })}
-          {activeGOs.length === 0 && <p className="text-xs text-[#64746B]">No active pools right now.</p>}
+          {!loading && activeGroups.length === 0 && <p className="text-xs text-[#64746B]">No active pools right now.</p>}
         </div>
-      </motion.div>
+      </motion.section>
 
-<<<<<<< HEAD
-      <div className="glass-card p-5 border border-white/80 overflow-hidden">
-=======
-      {/* Recent Orders Table */}
-      <motion.div
+      <motion.section
         initial={{ opacity: 0, y: 16 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.45 }}
         className="glass-card p-5 border border-white/80 overflow-hidden"
       >
->>>>>>> origin/main
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-4 gap-3">
           <div>
             <h3 className="font-bold text-sm text-[#17251F]">Recent Purchases</h3>
             <p className="text-xs text-[#64746B]">Your shop's latest fulfillment transactions</p>
@@ -311,51 +267,47 @@ export default function SKOverview() {
             Track Deliveries
           </Link>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-gray-100 text-left text-[#64746B]">
-                <th className="pb-2.5 font-bold uppercase tracking-wider">Order ID</th>
-                <th className="pb-2.5 font-bold uppercase tracking-wider">Product</th>
-                <th className="pb-2.5 font-bold uppercase tracking-wider">Qty</th>
-                <th className="pb-2.5 font-bold uppercase tracking-wider">Amount</th>
-                <th className="pb-2.5 font-bold uppercase tracking-wider">Type</th>
-                <th className="pb-2.5 font-bold uppercase tracking-wider">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100/60">
-<<<<<<< HEAD
-              {orders.slice(0, 5).map(o => (
-                <tr key={o.id} className="hover:bg-white/60 transition-colors">
-                  <td className="py-2.5 font-mono text-[#64746B]">{o.orderNumber}</td>
-                  <td className="py-2.5 font-bold text-[#17251F]">{o.items?.[0]?.productName || 'Order'}</td>
-                  <td className="py-2.5 text-[#17251F]">{(o.items || []).reduce((s, i) => s + i.quantity, 0)} units</td>
-                  <td className="py-2.5 font-extrabold text-[#17251F]">₹{o.totalAmount?.toLocaleString()}</td>
-=======
-              {myOrders.map((o, i) => (
-                <motion.tr
-                  key={o.id}
-                  initial={{ opacity: 0, x: -8 }}
-                  whileInView={{ opacity: 1, x: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.05 }}
-                  className="hover:bg-forest-50/45 transition-colors"
-                >
-                  <td className="py-2.5 font-mono text-[#64746B]">{o.id}</td>
-                  <td className="py-2.5 font-bold text-[#17251F]">{o.productName}</td>
-                  <td className="py-2.5 text-[#17251F]">{o.qty} units</td>
-                  <td className="py-2.5 font-extrabold text-[#17251F]">₹{o.totalAmount.toLocaleString()}</td>
->>>>>>> origin/main
-                  <td className="py-2.5">
-                    <Badge status={o.orderType} label={o.orderType === 'collective' ? '🤝 Collective' : '👤 Individual'} />
-                  </td>
-                  <td className="py-2.5"><Badge status={o.status} /></td>
-                </motion.tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </motion.div>
+        {loading ? (
+          <p className="py-4 text-sm text-gray-500">Loading orders...</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs min-w-[600px]">
+              <thead>
+                <tr className="border-b border-gray-100 text-left text-[#64746B]">
+                  {['Order ID', 'Product', 'Qty', 'Amount', 'Type', 'Status'].map((heading) => (
+                    <th key={heading} className="pb-2.5 font-bold uppercase tracking-wider">{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100/60">
+                {orders.slice(0, 5).map((order, index) => {
+                  const quantity = (order.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0) || order.qty || 0;
+                  const productName = order.items?.[0]?.productName || order.productName || 'Order';
+                  const id = order.orderNumber || order.id || order._id;
+                  return (
+                    <motion.tr
+                      key={id}
+                      initial={{ opacity: 0, x: -8 }}
+                      whileInView={{ opacity: 1, x: 0 }}
+                      viewport={{ once: true }}
+                      transition={{ delay: index * 0.05 }}
+                      className="hover:bg-forest-50/45 transition-colors"
+                    >
+                      <td className="py-2.5 font-mono text-[#64746B]">{id}</td>
+                      <td className="py-2.5 font-bold text-[#17251F]">{productName}</td>
+                      <td className="py-2.5 text-[#17251F]">{quantity} units</td>
+                      <td className="py-2.5 font-extrabold text-[#17251F]">{formatRupees(order.totalAmount)}</td>
+                      <td className="py-2.5"><Badge status={order.orderType || 'individual'} label={order.orderType === 'collective' ? 'Collective' : 'Individual'} /></td>
+                      <td className="py-2.5"><Badge status={order.status || 'pending'} /></td>
+                    </motion.tr>
+                  );
+                })}
+                {orders.length === 0 && <tr><td colSpan="6" className="py-5 text-center text-gray-500">No purchases are available.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.section>
     </div>
   );
 }

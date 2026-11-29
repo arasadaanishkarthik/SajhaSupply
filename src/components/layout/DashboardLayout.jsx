@@ -1,18 +1,17 @@
-<<<<<<< HEAD
 import { useState } from 'react';
 import { AlertTriangle, Mail, RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-=======
 import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
->>>>>>> origin/main
 import DashboardNavbar from '../navigation/DashboardNavbar';
 import { useAuth } from '../../context/AuthContext';
 
 export default function DashboardLayout({ tabs, basePath, children }) {
-<<<<<<< HEAD
+  const { t } = useTranslation();
   const { currentUser, resendVerification, refreshMe } = useAuth();
   const [sending, setSending] = useState(false);
+  const { pathname } = useLocation();
 
   const handleResend = async () => {
     setSending(true);
@@ -25,9 +24,6 @@ export default function DashboardLayout({ tabs, basePath, children }) {
       setSending(false);
     }
   };
-=======
-  const { pathname } = useLocation();
->>>>>>> origin/main
 
   return (
     <div className="min-h-screen bg-[#F8FAF8] relative">
@@ -36,7 +32,6 @@ export default function DashboardLayout({ tabs, basePath, children }) {
 
       <DashboardNavbar tabs={tabs} basePath={basePath} />
 
-<<<<<<< HEAD
       <main className="relative z-10 pt-28 pb-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
           {currentUser && !currentUser.isLocalDemo && !currentUser.isEmailVerified && (
@@ -44,7 +39,7 @@ export default function DashboardLayout({ tabs, basePath, children }) {
               <div className="flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs font-bold text-amber-900">Email verification required for orders & group buys</div>
+                  <div className="text-xs font-bold text-amber-900">{t('auth.verifyEmailBanner')}</div>
                   <div className="text-[11px] text-amber-800 mt-0.5">
                     Verify <strong>{currentUser.email}</strong> via the link sent by Supabase to place orders or create/join collective groups.
                   </div>
@@ -56,7 +51,7 @@ export default function DashboardLayout({ tabs, basePath, children }) {
                   onClick={() => refreshMe().then(() => toast.info('Session refreshed'))}
                   className="inline-flex items-center gap-1.5 text-xs font-bold bg-forest-600 text-white px-3 py-1.5 rounded-xl hover:bg-forest-700"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> I&apos;ve Verified
+                  <RefreshCw className="w-3.5 h-3.5" /> {t('auth.iveVerified')}
                 </button>
                 <button
                   type="button"
@@ -64,7 +59,7 @@ export default function DashboardLayout({ tabs, basePath, children }) {
                   disabled={sending}
                   className="inline-flex items-center gap-1.5 text-xs font-bold bg-white text-amber-900 border border-amber-300 px-3 py-1.5 rounded-xl hover:bg-amber-100/70 disabled:opacity-60"
                 >
-                  <Mail className="w-3.5 h-3.5" /> {sending ? 'Sending...' : 'Resend Verification'}
+                  <Mail className="w-3.5 h-3.5" /> {sending ? t('common.loading') : t('auth.resendVerification')}
                 </button>
               </div>
             </div>
@@ -76,19 +71,15 @@ export default function DashboardLayout({ tabs, basePath, children }) {
             </div>
           )}
 
-=======
-      {/* Main Content with smooth page entrance on tab switch */}
-      <main className="relative z-10 pt-28 pb-16">
-        <motion.div
-          key={pathname}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4"
-        >
->>>>>>> origin/main
-          {children}
-        </motion.div>
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {children}
+          </motion.div>
+        </div>
       </main>
     </div>
   );

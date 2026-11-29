@@ -5,12 +5,19 @@ import { isDemoModeEnabled } from '../utils/demoConfig.js';
 import { isPartnerVerified, isUserProfileComplete } from '../utils/userStatus.js';
 
 export async function requireSupabaseToken(req, res, next) {
+  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!token) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+
+  let claims;
   try {
-    const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
-    if (!token) {
-      return res.status(401).json({ success: false, message: 'Authentication required' });
-    }
-    const claims = await verifySupabaseToken(token);
+    claims = await verifySupabaseToken(token);
+  } catch {
+    return res.status(401).json({ success: false, message: 'Invalid or expired Supabase token' });
+  }
+
+  try {
     if (claims.jti) {
       const revoked = await RevokedToken.exists({ jti: claims.jti });
       if (revoked) {
@@ -18,9 +25,9 @@ export async function requireSupabaseToken(req, res, next) {
       }
     }
     req.supabaseClaims = claims;
-    next();
-  } catch {
-    return res.status(401).json({ success: false, message: 'Invalid or expired Supabase token' });
+    return next();
+  } catch (err) {
+    return next(err);
   }
 }
 
@@ -55,12 +62,19 @@ export async function resolveMongoUserFromClaims(claims) {
 }
 
 export async function requireAuth(req, res, next) {
+  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!token) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+
+  let claims;
   try {
-    const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
-    if (!token) {
-      return res.status(401).json({ success: false, message: 'Authentication required' });
-    }
-    const claims = await verifySupabaseToken(token);
+    claims = await verifySupabaseToken(token);
+  } catch {
+    return res.status(401).json({ success: false, message: 'Invalid or expired token' });
+  }
+
+  try {
     if (claims.jti) {
       const revoked = await RevokedToken.exists({ jti: claims.jti });
       if (revoked) {
@@ -79,9 +93,9 @@ export async function requireAuth(req, res, next) {
     }
 
     req.user = resolved.user;
-    next();
-  } catch {
-    return res.status(401).json({ success: false, message: 'Invalid or expired token' });
+    return next();
+  } catch (err) {
+    return next(err);
   }
 }
 
@@ -90,6 +104,10 @@ export async function optionalAuth(req, res, next) {
   if (!token) return next();
   try {
     const claims = await verifySupabaseToken(token);
+    if (claims.jti) {
+      const revoked = await RevokedToken.exists({ jti: claims.jti });
+      if (revoked) return next();
+    }
     const resolved = await resolveMongoUserFromClaims(claims);
     if (!resolved.error) {
       req.supabaseClaims = claims;
@@ -98,7 +116,7 @@ export async function optionalAuth(req, res, next) {
   } catch {
     // Ignore invalid optional tokens on public routes
   }
-  next();
+  return next();
 }
 
 export function requireVerifiedEmail(req, res, next) {

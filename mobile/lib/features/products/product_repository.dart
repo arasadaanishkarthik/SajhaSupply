@@ -1,28 +1,37 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../../core/models.dart';
+import '../../core/platform_repository.dart';
 
 final productRepositoryProvider = Provider(
-  (ref) => ProductRepository(ref.read(dioProvider)),
+  (ref) => ProductRepository(ref.read(platformRepositoryProvider)),
 );
-final productsProvider = FutureProvider(
+
+final productsProvider = FutureProvider<List<Product>>(
   (ref) => ref.read(productRepositoryProvider).list(),
 );
 
 class ProductRepository {
-  ProductRepository(this.dio);
-  final Dio dio;
-  Future<List<Product>> list() async {
-    final response = await dio.get('/products');
-    return (response.data['data'] as List)
-        .map((e) => Product.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+  ProductRepository(this.platformRepo);
+  final PlatformRepository platformRepo;
+
+  Future<List<Product>> list({
+    String? search,
+    String? category,
+    String? sort,
+    bool inStockOnly = false,
+  }) {
+    return platformRepo.fetchProducts(
+      search: search,
+      category: category,
+      sort: sort,
+      inStockOnly: inStockOnly,
+      limit: 100,
+    );
   }
 
-  Future<Product> detail(String id) async {
-    final response = await dio.get('/products/$id');
-    return Product.fromJson(Map<String, dynamic>.from(response.data['data']));
-  }
+  Future<Product> detail(String id) => platformRepo.fetchProductDetail(id);
+
+  String imageUrl(Product p) => resolveMediaUrl(p.image);
 }

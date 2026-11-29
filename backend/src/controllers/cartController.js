@@ -14,6 +14,7 @@ export async function presentCart(userId) {
     const product = toLegacyProduct(entry.productId);
     const pricing = computeUnitPriceForQty(product, entry.quantity);
     const stockAvailable = product.availableStock ?? 0;
+    const moq = Number(product.minimumOrderQuantity ?? 1);
     const isAvailable = product.isAvailable !== false && product.moderationStatus !== 'removed';
 
     if (!isAvailable) {
@@ -23,6 +24,12 @@ export async function presentCart(userId) {
         itemId: entry._id.toString(),
         productId: product.id,
         reason: `Only ${stockAvailable} ${product.unit} available for ${product.name}`,
+      });
+    } else if (moq > 1 && entry.quantity < moq) {
+      issues.push({
+        itemId: entry._id.toString(),
+        productId: product.id,
+        reason: `Minimum order quantity for ${product.name} is ${moq} ${product.unit}`,
       });
     }
 

@@ -11,7 +11,7 @@ import {
   uploadProductImage,
   upsertProductReview,
 } from '../controllers/productController.js';
-import { optionalAuth, requireAuth, requireVerifiedAccount } from '../middleware/auth.js';
+import { optionalAuth, requireAuth, requireCompletedProfile, requireVerifiedAccount } from '../middleware/auth.js';
 import { requireRole } from '../middleware/roles.js';
 import { imageUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
@@ -25,6 +25,11 @@ router.get(
   [
     query('search').optional().isString().isLength({ max: 100 }),
     query('sort').optional().isIn(['price-asc', 'price-desc', 'rating', 'newest', 'default']),
+    query('page').optional().isInt({ min: 1, max: 10000 }).toInt(),
+    query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+    query('minPrice').optional().isFloat({ min: 0 }),
+    query('maxPrice').optional().isFloat({ min: 0 }),
+    query('minRating').optional().isFloat({ min: 0, max: 5 }),
     validate,
   ],
   asyncHandler(listProducts),
@@ -65,6 +70,7 @@ router.get('/:id/reviews', optionalAuth, asyncHandler(listProductReviews));
 router.post(
   '/:id/reviews',
   requireAuth,
+  requireCompletedProfile,
   requireRole('shopkeeper', 'admin'),
   [body('rating').isInt({ min: 1, max: 5 }), body('comment').optional().isString().isLength({ max: 1000 }), validate],
   asyncHandler(upsertProductReview),

@@ -1,9 +1,19 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/api.dart';
+import 'core/models.dart';
+import 'core/providers/locale_provider.dart';
+import 'core/services/supabase_service.dart';
+import 'core/theme.dart';
+import 'features/auth/auth_repository.dart';
 import 'features/auth/auth_screen.dart';
+import 'features/auth/complete_profile_screen.dart';
+import 'features/auth/pending_verification_screen.dart';
 import 'features/cart/cart_screen.dart';
 import 'features/deliveries/deliveries_screen.dart';
 import 'features/groups/group_orders_screen.dart';
@@ -15,45 +25,175 @@ import 'features/products/products_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/shells/role_shells.dart';
 import 'features/splash/splash_screen.dart';
+import 'l10n/app_localizations.dart';
 
-const forest = Color(0xff174c38);
-final router = GoRouter(
-  initialLocation: '/splash',
-  routes: [
-    GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
-    GoRoute(path: '/login', builder: (_, __) => const AuthScreen()),
-    GoRoute(
-      path: '/register',
-      builder: (_, __) => const AuthScreen(register: true),
-    ),
-    GoRoute(path: '/home', builder: (_, __) => const HomeScreen()),
-    GoRoute(path: '/shopkeeper', builder: (_, __) => const ShopkeeperShell()),
-    GoRoute(path: '/supplier', builder: (_, __) => const SupplierShell()),
-    GoRoute(path: '/delivery', builder: (_, __) => const DeliveryShell()),
-    GoRoute(path: '/admin', builder: (_, __) => const AdminShell()),
-    GoRoute(path: '/products', builder: (_, __) => const ProductsScreen()),
-    GoRoute(
-      path: '/products/:id',
-      builder: (_, state) =>
-          ProductDetailScreen(id: state.pathParameters['id']!),
-    ),
-    GoRoute(path: '/groups', builder: (_, __) => const GroupOrdersScreen()),
-    GoRoute(path: '/orders', builder: (_, __) => const OrdersScreen()),
-    GoRoute(path: '/deliveries', builder: (_, __) => const DeliveriesScreen()),
-    GoRoute(
-      path: '/notifications',
-      builder: (_, __) => const NotificationsScreen(),
-    ),
-    GoRoute(path: '/cart', builder: (_, __) => const CartScreen()),
-    GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
-  ],
-);
+const forest = SajhaColors.forest;
 
-class SajhaSupplyApp extends ConsumerWidget {
+String routeForUser(AppUser? user) {
+  if (user == null) return '/login';
+  if (user.needsProfileCompletion) return '/complete-profile';
+  if (user.isPendingApproval) return '/pending-verification';
+  return switch (user.effectiveRole) {
+    'supplier' => '/supplier',
+    'delivery' => '/delivery',
+    'admin' => '/admin',
+    _ => '/shopkeeper',
+  };
+}
+
+class _RouterNotifier extends ChangeNotifier {
+  _RouterNotifier(this.ref) {
+    ref.listen<AppUser?>(currentUserProvider, (_, __) => notifyListeners());
+  }
+  final Ref ref;
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final notifier = _RouterNotifier(ref);
+  ref.onDispose(notifier.dispose);
+
+  return GoRouter(
+    initialLocation: '/splash',
+    refreshListenable: notifier,
+    redirect: (context, state) {
+      final loc = state.matchedLocation;
+      if (loc == '/splash') return null;
+
+      final user = ref.read(currentUserProvider);
+      final isAuthRoute = loc == '/login' || loc == '/register';
+
+      if (user == null) {
+        return isAuthRoute ? null : '/login';
+      }
+
+      if (user.needsProfileCompletion) {
+        return loc == '/complete-profile' ? null : '/complete-profile';
+      }
+
+      if (user.isPendingApproval) {
+        return loc == '/pending-verification' ? null : '/pending-verification';
+      }
+
+      if (isAuthRoute ||
+          loc == '/complete-profile' ||
+          loc == '/pending-verification') {
+        return routeForUser(user);
+      }
+
+      final role = user.effectiveRole;
+      if (loc.startsWith('/admin') && role != 'admin') {
+        return routeForUser(user);
+      }
+      if (loc.startsWith('/supplier') &&
+          role != 'supplier' &&
+          role != 'admin') {
+        return routeForUser(user);
+      }
+      if (loc.startsWith('/delivery') &&
+          role != 'delivery' &&
+          role != 'admin') {
+        return routeForUser(user);
+      }
+      if (loc.startsWith('/shopkeeper') && role != 'shopkeeper') {
+        return routeForUser(user);
+      }
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
+      GoRoute(path: '/login', builder: (_, __) => const AuthScreen()),
+      GoRoute(
+        path: '/register',
+        builder: (_, __) => const AuthScreen(register: true),
+      ),
+      GoRoute(
+        path: '/complete-profile',
+        builder: (_, __) => const CompleteProfileScreen(),
+      ),
+      GoRoute(
+        path: '/pending-verification',
+        builder: (_, __) => const PendingVerificationScreen(),
+      ),
+      GoRoute(path: '/home', builder: (_, __) => const HomeScreen()),
+      GoRoute(path: '/shopkeeper', builder: (_, __) => const ShopkeeperShell()),
+      GoRoute(path: '/supplier', builder: (_, __) => const SupplierShell()),
+      GoRoute(path: '/delivery', builder: (_, __) => const DeliveryShell()),
+      GoRoute(path: '/admin', builder: (_, __) => const AdminShell()),
+      GoRoute(path: '/products', builder: (_, __) => const ProductsScreen()),
+      GoRoute(
+        path: '/products/:id',
+        builder: (_, state) =>
+            ProductDetailScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(path: '/groups', builder: (_, __) => const GroupOrdersScreen()),
+      GoRoute(path: '/orders', builder: (_, __) => const OrdersScreen()),
+      GoRoute(
+        path: '/deliveries',
+        builder: (_, __) => const DeliveriesScreen(),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (_, __) => const NotificationsScreen(),
+      ),
+      GoRoute(path: '/cart', builder: (_, __) => const CartScreen()),
+      GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
+    ],
+  );
+});
+
+class SajhaSupplyApp extends ConsumerStatefulWidget {
   const SajhaSupplyApp({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SajhaSupplyApp> createState() => _SajhaSupplyAppState();
+}
+
+class _SajhaSupplyAppState extends ConsumerState<SajhaSupplyApp> {
+  StreamSubscription<AuthState>? _authSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSub = SupabaseService.clientOrNull?.auth.onAuthStateChange.listen((
+      data,
+    ) async {
+      final event = data.event;
+      final session = data.session;
+      if (event == AuthChangeEvent.signedIn && session != null) {
+        try {
+          final user = await ref
+              .read(authRepositoryProvider)
+              .syncProfile(accessToken: session.accessToken);
+          if (mounted) {
+            ref.read(currentUserProvider.notifier).state = user;
+            ref.read(routerProvider).go(routeForUser(user));
+          }
+        } catch (_) {}
+      } else if (event == AuthChangeEvent.signedOut) {
+        final isDemo = await ref
+            .read(authRepositoryProvider)
+            .isLocalDemoSession();
+        if (!isDemo && mounted) {
+          ref.read(currentUserProvider.notifier).state = null;
+          ref.read(routerProvider).go('/login');
+        }
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final router = ref.watch(routerProvider);
+    final locale = ref.watch(localeProvider);
+
     ref.listen<int>(authExpiredSignalProvider, (_, __) {
+      ref.read(currentUserProvider.notifier).state = null;
       router.go('/login');
     });
 
@@ -61,12 +201,10 @@ class SajhaSupplyApp extends ConsumerWidget {
       title: 'SajhaSupply',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: forest, primary: forest),
-        scaffoldBackgroundColor: const Color(0xfff8faf8),
-        fontFamily: 'Inter',
-      ),
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: buildSajhaTheme(),
     );
   }
 }

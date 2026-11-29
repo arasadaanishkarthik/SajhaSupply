@@ -40,7 +40,7 @@ const groupOrderSchema = new mongoose.Schema({
   deadline: { type: Date, required: true, index: true },
   status: {
     type: String,
-    enum: ['active', 'target_achieved', 'confirmed', 'processing', 'dispatched', 'delivered', 'rejected', 'cancelled', 'expired'],
+    enum: ['active', 'target_achieved', 'confirming', 'confirmed', 'processing', 'dispatched', 'delivered', 'rejected', 'cancelled', 'expired'],
     default: 'active',
     index: true,
   },
@@ -49,5 +49,7 @@ const groupOrderSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 groupOrderSchema.index({ village: 1, status: 1, isDemo: 1 });
+groupOrderSchema.index({ status: 1, deadline: 1 });
+groupOrderSchema.index({ supplierUserId: 1, status: 1, isDemo: 1 });
 
 export default mongoose.model('GroupOrder', groupOrderSchema);

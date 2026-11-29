@@ -7,6 +7,7 @@ import { demoFilterForUser } from '../utils/demoConfig.js';
 import { storageService } from '../services/storageService.js';
 import { createNotification, notifyMany } from '../services/notificationService.js';
 import { isPartnerVerified } from '../utils/userStatus.js';
+import { assertValidUploadedBuffer } from '../middleware/upload.js';
 
 export async function listDeliveries(req, res) {
   if ((req.user.role === 'supplier' || req.user.role === 'delivery') && !isPartnerVerified(req.user)) {
@@ -62,10 +63,18 @@ export async function assignDelivery(req, res) {
   const delivery = await Delivery.findOne({ _id: req.params.id, ...demoFilterForUser(req.user) });
   if (!delivery) return res.status(404).json({ success: false, message: 'Delivery task not found' });
 
+  if (req.user.role !== 'admin' && delivery.supplierUserId && !delivery.supplierUserId.equals(req.user._id)) {
+    return res.status(403).json({ success: false, message: 'You can only assign delivery partners to your own dispatches' });
+  }
+  if (!['pending_assignment', 'assigned'].includes(delivery.status)) {
+    return res.status(409).json({ success: false, message: `Cannot reassign delivery in ${delivery.status} status` });
+  }
+
   const partnerId = req.body.deliveryPartnerId;
   const partner = await User.findOne({
     _id: partnerId,
     role: 'delivery',
+    verificationStatus: 'verified',
     isSuspended: false,
     ...demoFilterForUser(req.user),
   });
@@ -221,6 +230,7 @@ export async function updateDeliveryStatus(req, res) {
 
 export async function uploadDeliveryProof(req, res) {
   if (!req.file) return res.status(400).json({ success: false, message: 'No proof image uploaded' });
+  assertValidUploadedBuffer(req.file);
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ success: false, message: 'Delivery task not found' });
   }

@@ -17,7 +17,8 @@ import {
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { categories } from '../../data/products';
-import { resolveMediaUrl } from '../../lib/api';
+import { getApiBase, getAuthToken, resolveMediaUrl } from '../../lib/api';
+import LanguageSelector from '../../components/common/LanguageSelector';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Gujarat', 'Haryana',
@@ -54,7 +55,7 @@ function normalizeMobile(raw) {
 }
 
 export default function CompleteProfilePage() {
-  const { currentUser, isLoading, completeProfile, uploadOnboardingFile, logout } = useAuth();
+  const { currentUser, isLoading, completeProfile, uploadOnboardingFile, logout, checkUsernameAvailability } = useAuth();
   const navigate = useNavigate();
 
   const [selectedRole, setSelectedRole] = useState('');
@@ -64,6 +65,7 @@ export default function CompleteProfilePage() {
   const [errors, setErrors] = useState({});
 
   const [form, setForm] = useState({
+    username: '',
     name: '',
     phone: '',
     address: '',
@@ -85,6 +87,7 @@ export default function CompleteProfilePage() {
     if (!currentUser) return;
     setForm((prev) => ({
       ...prev,
+      username: prev.username || currentUser.username || '',
       name: prev.name || currentUser.name || '',
       phone: prev.phone || currentUser.phone || currentUser.mobile || '',
       address: prev.address || currentUser.address || '',
@@ -185,6 +188,9 @@ export default function CompleteProfilePage() {
   const validateForm = () => {
     const nextErrors = {};
     if (!selectedRole) nextErrors.role = 'Please select whether you are registering as a Shopkeeper or Supplier.';
+    if (form.username.trim() && !/^[a-z0-9][a-z0-9_]{2,23}$/.test(form.username.trim().toLowerCase())) {
+      nextErrors.username = 'Use 3–24 lowercase letters, numbers, or underscores.';
+    }
     if (form.name.trim().length < 2) nextErrors.name = 'Full name is required (min 2 characters).';
     if (!/^[6-9]\d{9}$/.test(normalizeMobile(form.phone))) {
       nextErrors.phone = 'Enter a valid 10-digit Indian mobile number.';
@@ -226,8 +232,18 @@ export default function CompleteProfilePage() {
 
     setSubmitting(true);
     try {
+      if (form.username.trim()) {
+        const avail = await checkUsernameAvailability(form.username.trim()).catch(() => ({ available: true }));
+        if (avail && avail.available === false) {
+          setErrors((prev) => ({ ...prev, username: 'This username is already taken.' }));
+          setSubmitting(false);
+          return;
+        }
+      }
+
       const payload = {
         role: selectedRole,
+        ...(form.username.trim() ? { username: form.username.trim().toLowerCase() } : {}),
         name: form.name.trim(),
         phone: normalizeMobile(form.phone),
         address: form.address.trim(),
@@ -286,13 +302,16 @@ export default function CompleteProfilePage() {
             </span>
           </Link>
 
-          <button
-            type="button"
-            onClick={handleSwitchAccount}
-            className="btn-secondary flex items-center gap-1.5 text-xs py-2 px-3.5"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
-          </button>
+          <div className="flex items-center gap-2">
+            <LanguageSelector compact />
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              className="btn-secondary flex items-center gap-1.5 text-xs py-2 px-3.5"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Sign Out
+            </button>
+          </div>
         </div>
 
         <motion.div
@@ -409,6 +428,18 @@ export default function CompleteProfilePage() {
                       required
                     />
                     {errors.name && <p className="text-[11px] text-red-600 mt-1">{errors.name}</p>}
+                  </div>
+
+                  <div>
+                    <label className="label">Username (Optional · Unique Handle)</label>
+                    <input
+                      className="input lowercase"
+                      value={form.username}
+                      onChange={(e) => setField('username', e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                      placeholder="e.g. yadav_kirana"
+                      maxLength={24}
+                    />
+                    {errors.username && <p className="text-[11px] text-red-600 mt-1">{errors.username}</p>}
                   </div>
 
                   <div>
@@ -658,15 +689,26 @@ export default function CompleteProfilePage() {
                               key={url}
                               className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-gray-100 text-xs"
                             >
-                              <a
-                                href={resolveMediaUrl(url)}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const token = await getAuthToken();
+                                  const res = await fetch(`${getApiBase().replace(/\/api$/i, '')}${url}`, {
+                                    headers: token ? { Authorization: `Bearer ${token}` } : {},
+                                  });
+                                  if (!res.ok) {
+                                    toast.error('Could not preview document');
+                                    return;
+                                  }
+                                  const blob = await res.blob();
+                                  const objUrl = URL.createObjectURL(blob);
+                                  window.open(objUrl, '_blank', 'noopener,noreferrer');
+                                }}
                                 className="flex items-center gap-2 text-forest-700 font-medium truncate hover:underline"
                               >
                                 <FileText className="w-3.5 h-3.5 shrink-0" />
                                 <span className="truncate">Document {idx + 1}</span>
-                              </a>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() =>

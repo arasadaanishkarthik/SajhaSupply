@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { Leaf, Bell, LogOut, ChevronDown, User, Sparkles, CheckCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { demoCredentials } from '../../data/users';
 import { apiRequest } from '../../lib/api';
 import { toast } from 'sonner';
-
-const roleLabels = {
-  shopkeeper: 'Shopkeeper',
-  supplier: 'Supplier',
-  delivery: 'Delivery Partner',
-  admin: 'Administrator',
-};
+import LanguageSelector from '../common/LanguageSelector';
 
 const roleColors = {
   shopkeeper: 'bg-forest-600 text-white',
@@ -22,6 +17,7 @@ const roleColors = {
 };
 
 export default function DashboardNavbar({ tabs, basePath }) {
+  const { t } = useTranslation();
   const { currentUser, authMode, logout, localDemoLogin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -103,7 +99,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-[#17251F] bg-white/70 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/80 shadow-xs flex items-center gap-1.5">
                 <span className={`w-2 h-2 rounded-full ${roleColors[currentUser?.role]?.split(' ')[0] || 'bg-forest-600'}`} />
-                {roleLabels[currentUser?.role] || 'User'} Dashboard
+                {t(`roles.${currentUser?.role || 'shopkeeper'}`)}
               </span>
               {currentUser?.isLocalDemo && (
                 <span className="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
@@ -118,6 +114,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
             </div>
 
             <div className="flex items-center gap-2">
+              <LanguageSelector compact />
               {authMode === 'supabase' && (
                 <div className="relative">
                   <button
@@ -141,10 +138,10 @@ export default function DashboardNavbar({ tabs, basePath }) {
                         className="absolute right-0 mt-2 w-80 glass-card p-3 shadow-xl z-50 border border-white/80"
                       >
                         <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
-                          <span className="text-xs font-bold text-[#17251F]">Notifications ({unreadCount} unread)</span>
+                          <span className="text-xs font-bold text-[#17251F]">{t('nav.notifications')} ({unreadCount})</span>
                           {unreadCount > 0 && (
                             <button onClick={markAllRead} className="text-[11px] font-semibold text-forest-700 flex items-center gap-1 hover:underline">
-                              <CheckCheck className="w-3 h-3" /> Mark all read
+                              <CheckCheck className="w-3 h-3" /> {t('nav.markAllRead')}
                             </button>
                           )}
                         </div>
@@ -239,6 +236,9 @@ export default function DashboardNavbar({ tabs, basePath }) {
                     >
                       <div className="px-3 py-2 border-b border-gray-100/60">
                         <div className="text-xs font-bold text-[#17251F]">{currentUser?.name}</div>
+                        {currentUser?.username && (
+                          <div className="text-[11px] font-semibold text-forest-700 truncate">@{currentUser.username}</div>
+                        )}
                         <div className="text-[11px] text-[#64746B] truncate">{currentUser?.email}</div>
                       </div>
                       <Link
@@ -246,13 +246,13 @@ export default function DashboardNavbar({ tabs, basePath }) {
                         className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#17251F] hover:bg-white/70 rounded-lg transition-colors"
                         onClick={() => setShowDropdown(false)}
                       >
-                        <User className="w-3.5 h-3.5 text-forest-600" /> My Profile
+                        <User className="w-3.5 h-3.5 text-forest-600" /> {t('nav.myProfile')}
                       </Link>
                       <button
                         onClick={handleLogout}
                         className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50/80 rounded-lg w-full text-left transition-colors"
                       >
-                        <LogOut className="w-3.5 h-3.5" /> Logout
+                        <LogOut className="w-3.5 h-3.5" /> {t('common.signOut')}
                       </button>
                     </motion.div>
                   )}

@@ -1,38 +1,29 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/api.dart';
 import '../../core/models.dart';
+import '../../core/platform_repository.dart';
 
 final cartRepositoryProvider = Provider(
-  (ref) => CartRepository(ref.read(dioProvider)),
+  (ref) => CartRepository(ref.read(platformRepositoryProvider)),
 );
-final cartProvider = FutureProvider(
+
+final cartProvider = FutureProvider<CartSummary>(
   (ref) => ref.read(cartRepositoryProvider).get(),
 );
 
 class CartRepository {
-  CartRepository(this.dio);
-  final Dio dio;
-  Future<List<CartItem>> get() async {
-    final response = await dio.get('/cart');
-    return (response.data['data']['items'] as List)
-        .map((e) => CartItem.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
-  }
+  CartRepository(this.platformRepo);
+  final PlatformRepository platformRepo;
 
-  Future<void> add(String id, [int quantity = 1]) async {
-    await dio.post(
-      '/cart/items',
-      data: {'productId': id, 'quantity': quantity},
-    );
-  }
+  Future<CartSummary> get() => platformRepo.fetchCart();
 
-  Future<void> update(String itemId, int quantity) async {
-    await dio.patch('/cart/items/$itemId', data: {'quantity': quantity});
-  }
+  Future<void> add(String id, [int quantity = 1]) =>
+      platformRepo.addToCart(id, quantity);
 
-  Future<void> remove(String itemId) async {
-    await dio.delete('/cart/items/$itemId');
-  }
+  Future<void> update(String itemId, int quantity) =>
+      platformRepo.updateCartQty(itemId, quantity);
+
+  Future<void> remove(String itemId) => platformRepo.removeCartItem(itemId);
+
+  Future<void> clear() => platformRepo.clearCart();
 }

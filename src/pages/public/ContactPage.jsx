@@ -2,6 +2,9 @@ import { useState } from 'react';
 import Footer from '../../components/layout/Footer';
 import { Mail, Phone, MapPin, Send, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
+import { apiRequest } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
+import { sendUpdateEmail } from '../../services/emailService';
 
 const faqs = [
   { q: 'Who can participate in SajhaSupply?', a: 'Any registered kirana store owner, FMCG distributor, or local transport driver in rural India. Currently actively deployed across 5 model village hubs in Uttar Pradesh.' },
@@ -12,14 +15,43 @@ const faqs = [
 ];
 
 export default function ContactPage() {
+  const { currentUser } = useAuth();
   const [openFaq, setOpenFaq] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' });
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    toast.success('Your message has been sent to our rural support coordinators.');
-    setForm({ name: '', email: '', subject: '', message: '' });
+    setSubmitting(true);
+    try {
+      if (currentUser && !currentUser.isLocalDemo) {
+        await apiRequest('/disputes', {
+          method: 'POST',
+          body: { subject: `Support Inquiry: ${form.subject}`, description: `${form.name} (${form.email}): ${form.message}` },
+        });
+        toast.success('Your support ticket has been recorded for Admin review.');
+        setForm({ name: '', email: '', subject: '', message: '' });
+        return;
+      }
+      const mailRes = await sendUpdateEmail({
+        to_email: form.email,
+        to_name: form.name,
+        subject: form.subject,
+        heading: 'SajhaSupply Support Inquiry',
+        message: form.message,
+      });
+      if (mailRes.success) {
+        toast.success('Inquiry sent via support mail.');
+        setForm({ name: '', email: '', subject: '', message: '' });
+        return;
+      }
+      toast.info(mailRes.message || 'Sign in or contact hello@sajhasupply.in / +91 1800 123 4567 so your ticket is tracked.');
+    } catch (err) {
+      toast.error(err.message || 'Could not submit inquiry');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -59,8 +91,8 @@ export default function ContactPage() {
                 <label className="label">Message</label>
                 <textarea className="input h-32 resize-none" placeholder="Provide details about your shop or village requirements..." value={form.message} onChange={e => set('message', e.target.value)} required />
               </div>
-              <button type="submit" className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-xs shadow-md">
-                <Send className="w-3.5 h-3.5" /> Submit Inquiry
+              <button type="submit" disabled={submitting} className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-xs shadow-md disabled:opacity-60">
+                <Send className="w-3.5 h-3.5" /> {submitting ? 'Sending...' : 'Submit Inquiry'}
               </button>
             </form>
           </div>

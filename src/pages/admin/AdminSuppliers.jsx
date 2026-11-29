@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Star, FileText } from 'lucide-react';
-import { apiRequest, resolveMediaUrl } from '../../lib/api';
+import { apiRequest, getApiBase, getAuthToken } from '../../lib/api';
 import { toast } from 'sonner';
 
 export default function AdminSuppliers() {
@@ -86,15 +86,26 @@ export default function AdminSuppliers() {
                 {Array.isArray(s.verificationDocumentUrls) && s.verificationDocumentUrls.length > 0 && (
                   <div className="flex flex-wrap gap-2 pt-0.5">
                     {s.verificationDocumentUrls.map((url, idx) => (
-                      <a
+                      <button
                         key={url}
-                        href={resolveMediaUrl(url)}
-                        target="_blank"
-                        rel="noreferrer"
+                        type="button"
+                        onClick={async () => {
+                          const token = await getAuthToken();
+                          const res = await fetch(`${getApiBase().replace(/\/api$/i, '')}${url}`, {
+                            headers: token ? { Authorization: `Bearer ${token}` } : {},
+                          });
+                          if (!res.ok) {
+                            toast.error('Could not preview KYC document');
+                            return;
+                          }
+                          const blob = await res.blob();
+                          const objUrl = URL.createObjectURL(blob);
+                          window.open(objUrl, '_blank', 'noopener,noreferrer');
+                        }}
                         className="inline-flex items-center gap-1 text-forest-700 font-semibold hover:underline"
                       >
                         <FileText className="w-3 h-3" /> Doc {idx + 1}
-                      </a>
+                      </button>
                     ))}
                   </div>
                 )}

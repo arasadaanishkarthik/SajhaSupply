@@ -1,11 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
 
-import '../../app.dart';
 import '../../core/api.dart';
+import '../../core/theme.dart';
+import '../../l10n/app_localizations.dart';
 import '../admin/admin_monitor_screen.dart';
 import '../auth/auth_repository.dart';
-import '../cart/cart_screen.dart';
 import '../deliveries/deliveries_screen.dart';
 import '../groups/group_orders_screen.dart';
 import '../home/home_screen.dart';
@@ -21,36 +21,38 @@ class EmailVerificationBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
+    final l10n = AppLocalizations.of(context)!;
     if (user == null || user.isEmailVerified) return const SizedBox.shrink();
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xfffff8e6),
+        color: SajhaColors.amberSoft,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xfff4d078)),
+        border: Border.all(color: const Color(0xFFF4D078)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xffb45309)),
+          const Icon(Icons.warning_amber_rounded, color: SajhaColors.amber),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Verify your email to unlock orders & group buys.',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              l10n.verifyEmailBanner,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),
           TextButton(
             onPressed: () async {
               try {
-                final repo = ref.read(authRepositoryProvider);
-                await repo.resendVerification(user.email);
+                await ref
+                    .read(authRepositoryProvider)
+                    .resendVerification(user.email);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        'Verification link sent via Supabase. Check your inbox.',
+                        'Verification link sent. Check your inbox.',
                       ),
                     ),
                   );
@@ -62,7 +64,19 @@ class EmailVerificationBanner extends ConsumerWidget {
                 }
               }
             },
-            child: const Text('Resend'),
+            child: Text(l10n.resendEmail),
+          ),
+          IconButton(
+            tooltip: l10n.refreshStatus,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            onPressed: () async {
+              try {
+                final fresh = await ref.read(authRepositoryProvider).me();
+                if (fresh != null) {
+                  ref.read(currentUserProvider.notifier).state = fresh;
+                }
+              } catch (_) {}
+            },
           ),
         ],
       ),
@@ -72,6 +86,7 @@ class EmailVerificationBanner extends ConsumerWidget {
 
 class ShopkeeperShell extends StatefulWidget {
   const ShopkeeperShell({super.key});
+
   @override
   State<ShopkeeperShell> createState() => _ShopkeeperShellState();
 }
@@ -81,41 +96,45 @@ class _ShopkeeperShellState extends State<ShopkeeperShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const Column(
-        children: [
-          EmailVerificationBanner(),
-          Expanded(child: HomeScreen()),
-        ],
-      ),
-      const ProductsScreen(),
-      const GroupOrdersScreen(),
-      const OrdersScreen(),
-      const CartScreen(),
+    final l10n = AppLocalizations.of(context)!;
+    const screens = [
+      HomeScreen(),
+      ProductsScreen(),
+      GroupOrdersScreen(),
+      OrdersScreen(),
+      ProfileScreen(),
     ];
 
     return Scaffold(
-      body: pages[index],
+      body: IndexedStack(index: index, children: screens),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+        onDestinationSelected: (v) => setState(() => index = v),
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.inventory_2_outlined),
-            label: 'Catalog',
+            icon: const Icon(Icons.home_outlined),
+            selectedIcon: const Icon(Icons.home_rounded),
+            label: l10n.navOverview,
           ),
           NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            label: 'Groups',
+            icon: const Icon(Icons.storefront_outlined),
+            selectedIcon: const Icon(Icons.storefront_rounded),
+            label: l10n.navCatalog,
           ),
           NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            label: 'Orders',
+            icon: const Icon(Icons.groups_outlined),
+            selectedIcon: const Icon(Icons.groups_rounded),
+            label: l10n.navGroups,
           ),
           NavigationDestination(
-            icon: Icon(Icons.shopping_cart_outlined),
-            label: 'Cart',
+            icon: const Icon(Icons.receipt_long_outlined),
+            selectedIcon: const Icon(Icons.receipt_long_rounded),
+            label: l10n.navOrders,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.person_outline),
+            selectedIcon: const Icon(Icons.person_rounded),
+            label: l10n.navProfile,
           ),
         ],
       ),
@@ -125,6 +144,7 @@ class _ShopkeeperShellState extends State<ShopkeeperShell> {
 
 class SupplierShell extends StatefulWidget {
   const SupplierShell({super.key});
+
   @override
   State<SupplierShell> createState() => _SupplierShellState();
 }
@@ -134,43 +154,45 @@ class _SupplierShellState extends State<SupplierShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const _RoleOverviewScreen(
-        title: 'Supplier Hub',
-        headline: 'Manage wholesale inventory & village bulk demand',
-        badge: 'SUPPLIER',
-      ),
-      const SupplierInventoryScreen(),
-      const GroupOrdersScreen(supplierMode: true),
-      const OrdersScreen(supplierMode: true),
-      const ProfileScreen(),
+    final l10n = AppLocalizations.of(context)!;
+    const screens = [
+      SupplierInventoryScreen(),
+      GroupOrdersScreen(supplierMode: true),
+      OrdersScreen(supplierMode: true),
+      NotificationsScreen(),
+      ProfileScreen(),
     ];
 
     return Scaffold(
-      body: pages[index],
+      body: IndexedStack(index: index, children: screens),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => index = i),
-        destinations: const [
+        onDestinationSelected: (v) => setState(() => index = v),
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            label: 'Overview',
+            icon: const Icon(Icons.inventory_2_outlined),
+            selectedIcon: const Icon(Icons.inventory_2_rounded),
+            label: l10n.navInventory,
           ),
           NavigationDestination(
-            icon: Icon(Icons.inventory_outlined),
-            label: 'Inventory',
+            icon: const Icon(Icons.groups_outlined),
+            selectedIcon: const Icon(Icons.groups_rounded),
+            label: l10n.navBulkRequests,
           ),
           NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            label: 'Groups',
+            icon: const Icon(Icons.local_shipping_outlined),
+            selectedIcon: const Icon(Icons.local_shipping_rounded),
+            label: l10n.navOrders,
           ),
           NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            label: 'Orders',
+            icon: const Icon(Icons.notifications_outlined),
+            selectedIcon: const Icon(Icons.notifications_rounded),
+            label: l10n.notifications,
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            label: 'Profile',
+            icon: const Icon(Icons.person_outline),
+            selectedIcon: const Icon(Icons.person_rounded),
+            label: l10n.navProfile,
           ),
         ],
       ),
@@ -180,6 +202,7 @@ class _SupplierShellState extends State<SupplierShell> {
 
 class DeliveryShell extends StatefulWidget {
   const DeliveryShell({super.key});
+
   @override
   State<DeliveryShell> createState() => _DeliveryShellState();
 }
@@ -189,38 +212,39 @@ class _DeliveryShellState extends State<DeliveryShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const _RoleOverviewScreen(
-        title: 'Delivery Partner Hub',
-        headline: 'Coordinate pickups and village hub drop-offs',
-        badge: 'DELIVERY PARTNER',
-      ),
-      const DeliveriesScreen(),
-      const DeliveriesScreen(historyOnly: true),
-      const ProfileScreen(),
+    final l10n = AppLocalizations.of(context)!;
+    const screens = [
+      DeliveriesScreen(),
+      DeliveriesScreen(historyOnly: true),
+      NotificationsScreen(),
+      ProfileScreen(),
     ];
 
     return Scaffold(
-      body: pages[index],
+      body: IndexedStack(index: index, children: screens),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => index = i),
-        destinations: const [
+        onDestinationSelected: (v) => setState(() => index = v),
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            label: 'Overview',
+            icon: const Icon(Icons.local_shipping_outlined),
+            selectedIcon: const Icon(Icons.local_shipping_rounded),
+            label: l10n.navDeliveries,
           ),
           NavigationDestination(
-            icon: Icon(Icons.local_shipping_outlined),
-            label: 'Assigned',
+            icon: const Icon(Icons.history_outlined),
+            selectedIcon: const Icon(Icons.history_rounded),
+            label: l10n.navHistory,
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            label: 'History',
+            icon: const Icon(Icons.notifications_outlined),
+            selectedIcon: const Icon(Icons.notifications_rounded),
+            label: l10n.notifications,
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            label: 'Profile',
+            icon: const Icon(Icons.person_outline),
+            selectedIcon: const Icon(Icons.person_rounded),
+            label: l10n.navProfile,
           ),
         ],
       ),
@@ -230,6 +254,7 @@ class _DeliveryShellState extends State<DeliveryShell> {
 
 class AdminShell extends StatefulWidget {
   const AdminShell({super.key});
+
   @override
   State<AdminShell> createState() => _AdminShellState();
 }
@@ -239,124 +264,45 @@ class _AdminShellState extends State<AdminShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const _RoleOverviewScreen(
-        title: 'Admin Operations',
-        headline: 'Platform governance, approvals & isolated analytics',
-        badge: 'ADMIN',
-      ),
-      const AdminMonitorScreen(usersTab: true),
-      const AdminMonitorScreen(),
-      const ProfileScreen(),
+    final l10n = AppLocalizations.of(context)!;
+    const screens = [
+      AdminMonitorScreen(section: AdminSection.overview),
+      AdminMonitorScreen(section: AdminSection.users),
+      AdminMonitorScreen(section: AdminSection.moderation),
+      AdminMonitorScreen(section: AdminSection.reports),
+      ProfileScreen(),
     ];
 
     return Scaffold(
-      body: pages[index],
+      body: IndexedStack(index: index, children: screens),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => index = i),
-        destinations: const [
+        onDestinationSelected: (v) => setState(() => index = v),
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            label: 'Overview',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            label: 'Users',
+            icon: const Icon(Icons.analytics_outlined),
+            selectedIcon: const Icon(Icons.analytics_rounded),
+            label: l10n.navOverview,
           ),
           NavigationDestination(
-            icon: Icon(Icons.analytics_outlined),
-            label: 'Monitor',
+            icon: const Icon(Icons.verified_user_outlined),
+            selectedIcon: const Icon(Icons.verified_user_rounded),
+            label: l10n.navUsers,
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            label: 'Profile',
+            icon: const Icon(Icons.tune_outlined),
+            selectedIcon: const Icon(Icons.tune_rounded),
+            label: l10n.navOperations,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RoleOverviewScreen extends ConsumerWidget {
-  const _RoleOverviewScreen({
-    required this.title,
-    required this.headline,
-    required this.badge,
-  });
-
-  final String title, headline, badge;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(currentUserProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-        actions: [
-          IconButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-            ),
-            icon: const Icon(Icons.notifications_outlined),
+          NavigationDestination(
+            icon: const Icon(Icons.assessment_outlined),
+            selectedIcon: const Icon(Icons.assessment_rounded),
+            label: l10n.navReports,
           ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const EmailVerificationBanner(),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: forest,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user?.isDemo == true ? '$badge · DEMO MODE' : badge,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Welcome, ${user?.name ?? 'Partner'}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(headline, style: const TextStyle(color: Colors.white70)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          Card(
-            color: Colors.white,
-            elevation: 0,
-            child: ListTile(
-              leading: const Icon(
-                Icons.notifications_active_outlined,
-                color: forest,
-              ),
-              title: const Text('Notification Centre'),
-              subtitle: const Text(
-                'View real-time order, group & delivery updates',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-              ),
-            ),
+          NavigationDestination(
+            icon: const Icon(Icons.person_outline),
+            selectedIcon: const Icon(Icons.person_rounded),
+            label: l10n.navProfile,
           ),
         ],
       ),

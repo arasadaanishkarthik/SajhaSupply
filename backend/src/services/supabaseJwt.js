@@ -5,7 +5,11 @@ let cachedJwks = null;
 let customTestVerifier = null;
 
 export function getSupabaseConfig() {
-  const url = (process.env.SUPABASE_URL || 'https://dwpgjcivgetyhumnsvjk.supabase.co').replace(/\/$/, '');
+  const configured = process.env.SUPABASE_URL;
+  if (!configured && process.env.NODE_ENV === 'production') {
+    throw new Error('SUPABASE_URL must be explicitly set in production');
+  }
+  const url = (configured || 'https://dwpgjcivgetyhumnsvjk.supabase.co').replace(/\/$/, '');
   const issuer = (process.env.SUPABASE_ISSUER || `${url}/auth/v1`).replace(/\/$/, '');
   const jwksUrl = process.env.SUPABASE_JWKS_URL || `${issuer}/.well-known/jwks.json`;
   const audience = process.env.SUPABASE_JWT_AUDIENCE || 'authenticated';
@@ -15,7 +19,10 @@ export function getSupabaseConfig() {
 function getRemoteJwks(jwksUrl) {
   if (!cachedJwks || cachedJwksUrl !== jwksUrl) {
     cachedJwksUrl = jwksUrl;
-    cachedJwks = createRemoteJWKSet(new URL(jwksUrl));
+    cachedJwks = createRemoteJWKSet(new URL(jwksUrl), {
+      timeoutDuration: 8000,
+      cooldownDuration: 30000,
+    });
   }
   return cachedJwks;
 }
@@ -39,6 +46,9 @@ export async function verifySupabaseToken(token) {
       audience,
     }));
   } catch (jwksError) {
+    if (jwksError?.code === 'ERR_JWT_EXPIRED') {
+      throw jwksError;
+    }
     const legacySecret = process.env.SUPABASE_JWT_SECRET;
     if (!legacySecret) throw jwksError;
     const secretKey = new TextEncoder().encode(legacySecret);
@@ -70,7 +80,7 @@ export function normalizeClaims(payload) {
     phone: payload.phone || '',
     userMetadata: payload.user_metadata || {},
     appMetadata: payload.app_metadata || {},
-    jti: payload.jti || null,
+    jti: payload.jti || payload.session_id || null,
     iat: payload.iat || null,
     exp: payload.exp || null,
   };
