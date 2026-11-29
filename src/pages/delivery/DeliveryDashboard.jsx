@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import { BarChart3, Truck, Navigation, History, User } from 'lucide-react';
 import DeliveryOverview from './DeliveryOverview';
@@ -7,15 +8,16 @@ import DeliveryRoutes from './DeliveryRoutes';
 import DeliveryHistory from './DeliveryHistory';
 import DeliveryProfile from './DeliveryProfile';
 
-const tabs = [
-  { label: 'Overview', path: 'overview', icon: BarChart3 },
-  { label: 'Assigned Deliveries', path: 'assigned', icon: Truck },
-  { label: 'Routes', path: 'routes', icon: Navigation },
-  { label: 'Delivery History', path: 'history', icon: History },
-  { label: 'Profile', path: 'profile', icon: User },
-];
-
 export default function DeliveryDashboard() {
+  const { t } = useTranslation();
+  const tabs = [
+    { label: t('nav.myDashboard'), path: 'overview', icon: BarChart3 },
+    { label: t('delivery.assignedDeliveries'), path: 'assigned', icon: Truck },
+    { label: 'Routes', path: 'routes', icon: Navigation },
+    { label: t('delivery.deliveryHistory'), path: 'history', icon: History },
+    { label: t('nav.myProfile'), path: 'profile', icon: User },
+  ];
+
   return (
     <DashboardLayout tabs={tabs} basePath="/dashboard/delivery">
       <Routes>
@@ -25,6 +27,7 @@ export default function DeliveryDashboard() {
         <Route path="routes" element={<DeliveryRoutes />} />
         <Route path="history" element={<DeliveryHistory />} />
         <Route path="profile" element={<DeliveryProfile />} />
+        <Route path="*" element={<Navigate to="overview" replace />} />
       </Routes>
     </DashboardLayout>
   );

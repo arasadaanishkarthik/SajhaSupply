@@ -1,7 +1,12 @@
+import path from 'node:path';
+import fs from 'node:fs';
 import User from '../models/User.js';
 import RevokedToken from '../models/RevokedToken.js';
 import { isDemoModeEnabled } from '../utils/demoConfig.js';
-import { storageService } from '../services/storageService.js';
+import { getUploadRoot, storageService } from '../services/storageService.js';
+import { getSupabaseConfig } from '../services/supabaseJwt.js';
+import { assertValidUploadedBuffer } from '../middleware/upload.js';
+import { recordAudit } from '../services/auditService.js';
 import { isUserProfileComplete } from '../utils/userStatus.js';
 
 const DEMO_ACCOUNT_META = [
@@ -12,8 +17,24 @@ const DEMO_ACCOUNT_META = [
 ];
 
 const PUBLIC_SELF_ROLES = new Set(['shopkeeper', 'supplier']);
+const ALLOWED_LANGUAGES = new Set(['en', 'te', 'hi']);
+const USERNAME_REGEX = /^[a-z0-9][a-z0-9_]{2,23}$/;
 const PIN_CODE_REGEX = /^[1-9]\d{5}$/;
 const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i;
+
+let customPasswordAuthForTest = null;
+
+export function setPasswordAuthForTest(fn) {
+  customPasswordAuthForTest = fn;
+}
+
+export function normalizeUsername(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+export function isValidUsername(raw) {
+  return USERNAME_REGEX.test(normalizeUsername(raw));
+}
 
 function normalizeIndianMobile(raw) {
   const digits = String(raw || '').replace(/[^\d]/g, '');
@@ -42,6 +63,46 @@ function getTrustedClaimsPhoto(claims) {
   return String(claims.userMetadata?.avatar_url || claims.userMetadata?.picture || '').trim();
 }
 
+async function ensureUniqueUsername(candidate, excludeUserId = null) {
+  const normalized = normalizeUsername(candidate);
+  if (!normalized) return null;
+  if (!isValidUsername(normalized)) {
+    const err = new Error('Username must be 3–24 characters using lowercase letters, numbers, or underscores.');
+    err.status = 400;
+    throw err;
+  }
+  const query = { username: normalized };
+  if (excludeUserId) query._id = { $ne: excludeUserId };
+  const taken = await User.exists(query);
+  if (taken) {
+    const err = new Error('That username is already taken.');
+    err.status = 409;
+    throw err;
+  }
+  return normalized;
+}
+
+async function syncUsernameToSupabaseAdmin(supabaseUserId, username) {
+  const secretKey = process.env.SUPABASE_SECRET_KEY;
+  if (!secretKey || !supabaseUserId || !username) return;
+  try {
+    const { url } = getSupabaseConfig();
+    await fetch(`${url}/auth/v1/admin/users/${encodeURIComponent(supabaseUserId)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: secretKey,
+        Authorization: `Bearer ${secretKey}`,
+      },
+      body: JSON.stringify({
+        user_metadata: { username },
+      }),
+    });
+  } catch {
+    // Non-fatal; frontend session also updates Supabase user_metadata via updateUser
+  }
+}
+
 export function publicUser(user) {
   const initials = (user.name || 'SS')
     .split(/\s+/)
@@ -56,6 +117,8 @@ export function publicUser(user) {
     id: user.id || user._id?.toString(),
     supabaseUserId: user.supabaseUserId || null,
     authProvider: user.authProvider || 'supabase',
+    username: user.username || null,
+    preferredLanguage: ALLOWED_LANGUAGES.has(user.preferredLanguage) ? user.preferredLanguage : 'en',
     name: user.name,
     email: user.email,
     phone: user.phone || '',
@@ -119,6 +182,8 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
     };
   }
 
+  const candidateUsername = body.username ?? claims.userMetadata?.username;
+
   // 1. Existing profile already linked to this Supabase user
   let user = await User.findOne({ supabaseUserId: sub });
   if (user) {
@@ -134,6 +199,14 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
     const claimsPhoto = getTrustedClaimsPhoto(claims);
     if (!user.profilePhotoUrl && claimsPhoto) {
       user.profilePhotoUrl = claimsPhoto;
+    }
+    if (!user.username && candidateUsername && isValidUsername(candidateUsername)) {
+      const normalized = normalizeUsername(candidateUsername);
+      const taken = await User.exists({ username: normalized, _id: { $ne: user._id } });
+      if (!taken) user.username = normalized;
+    }
+    if (body.preferredLanguage && ALLOWED_LANGUAGES.has(body.preferredLanguage)) {
+      user.preferredLanguage = body.preferredLanguage;
     }
     await user.save();
     return { user, created: false, linkedLegacy: false };
@@ -172,19 +245,36 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
     if (!existingByEmail.profilePhotoUrl && claimsPhoto) {
       existingByEmail.profilePhotoUrl = claimsPhoto;
     }
+    if (!existingByEmail.username && candidateUsername && isValidUsername(candidateUsername)) {
+      const normalized = normalizeUsername(candidateUsername);
+      const taken = await User.exists({ username: normalized, _id: { $ne: existingByEmail._id } });
+      if (!taken) existingByEmail.username = normalized;
+    }
     await existingByEmail.save();
     return { user: existingByEmail, created: false, linkedLegacy: true };
   }
 
   // 3. Provision a new MongoDB profile atomically (race-safe on E11000 duplicate callbacks)
+  let validatedUsername;
+  if (candidateUsername) {
+    try {
+      validatedUsername = await ensureUniqueUsername(candidateUsername);
+    } catch (err) {
+      return { errorStatus: err.status || 400, errorMessage: err.message };
+    }
+  }
+
   const explicitPublicRole = PUBLIC_SELF_ROLES.has(requestedRole) ? requestedRole : null;
   const displayName = (body.name || getTrustedClaimsName(claims, email)).trim().slice(0, 100);
   const profilePhotoUrl = String(body.profilePhotoUrl || getTrustedClaimsPhoto(claims) || '').trim();
+  const preferredLanguage = ALLOWED_LANGUAGES.has(body.preferredLanguage) ? body.preferredLanguage : 'en';
 
   const payload = explicitPublicRole
     ? {
         supabaseUserId: sub,
         authProvider: 'supabase',
+        ...(validatedUsername ? { username: validatedUsername } : {}),
+        preferredLanguage,
         name: displayName,
         email,
         phone: body.phone || claims.phone || '',
@@ -209,9 +299,10 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
         isEmailVerified: Boolean(claims.emailVerified),
       }
     : {
-        // First-time OAuth user: never auto-assign shopkeeper; require /complete-profile
         supabaseUserId: sub,
         authProvider: 'supabase',
+        ...(validatedUsername ? { username: validatedUsername } : {}),
+        preferredLanguage,
         name: displayName,
         email,
         phone: claims.phone || '',
@@ -227,8 +318,10 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
     user = await User.create(payload);
     return { user, created: true, linkedLegacy: false };
   } catch (err) {
-    // Handle concurrent simultaneous OAuth callback race cleanly
     if (err?.code === 11000) {
+      if (err.keyPattern?.username) {
+        return { errorStatus: 409, errorMessage: 'That username is already taken.' };
+      }
       const winner = (await User.findOne({ supabaseUserId: sub })) || (await User.findOne({ email }));
       if (winner) {
         return { user: winner, created: false, linkedLegacy: false };
@@ -236,6 +329,99 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
     }
     throw err;
   }
+}
+
+export async function checkUsernameAvailability(req, res) {
+  const raw = req.query.username || '';
+  const normalized = normalizeUsername(raw);
+  if (!isValidUsername(normalized)) {
+    return res.json({
+      success: true,
+      message: 'Username checked',
+      data: {
+        username: normalized,
+        valid: false,
+        available: false,
+        reason: 'Use 3–24 lowercase letters, numbers, or underscores.',
+      },
+    });
+  }
+  const taken = await User.exists({ username: normalized });
+  return res.json({
+    success: true,
+    message: 'Username checked',
+    data: {
+      username: normalized,
+      valid: true,
+      available: !taken,
+    },
+  });
+}
+
+async function authenticateWithSupabasePassword(email, password) {
+  if (customPasswordAuthForTest) {
+    return customPasswordAuthForTest(email, password);
+  }
+  const { url } = getSupabaseConfig();
+  const publishableKey =
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    'sb_publishable_klpYo5GLsCyquaDHRGihKQ_LydmlkNb';
+
+  const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: publishableKey,
+    },
+    body: JSON.stringify({ email, password }),
+  });
+
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  if (!data?.access_token) return null;
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_in: data.expires_in,
+  };
+}
+
+export async function loginWithUsername(req, res) {
+  const username = normalizeUsername(req.body?.username);
+  const password = String(req.body?.password || '');
+
+  if (!isValidUsername(username) || !password) {
+    return res.status(401).json({ success: false, message: 'Invalid username or password' });
+  }
+
+  const user = await User.findOne({ username });
+  // Never reveal whether the username exists before verifying credentials
+  if (!user || !user.email) {
+    return res.status(401).json({ success: false, message: 'Invalid username or password' });
+  }
+
+  const session = await authenticateWithSupabasePassword(user.email, password);
+  if (!session) {
+    return res.status(401).json({ success: false, message: 'Invalid username or password' });
+  }
+
+  if (user.isSuspended || user.accountStatus === 'suspended' || user.accountStatus === 'disabled') {
+    return res.status(403).json({
+      success: false,
+      code: 'ACCOUNT_DISABLED',
+      message: user.suspensionReason || 'Your account has been suspended or disabled.',
+    });
+  }
+
+  return res.json({
+    success: true,
+    message: 'Authenticated via username',
+    data: {
+      session,
+      user: publicUser(user),
+    },
+  });
 }
 
 export async function syncProfile(req, res) {
@@ -288,7 +474,6 @@ export async function completeProfile(req, res) {
     });
   }
 
-  // Ensure user record exists / is safely linked without assigning role yet
   const ensured = await resolveOrCreateUserFromSupabase(claims, { requestedRole: null, body: {} });
   if (ensured.errorStatus) {
     return res.status(ensured.errorStatus).json({
@@ -305,6 +490,16 @@ export async function completeProfile(req, res) {
       code: 'PROFILE_ALREADY_COMPLETED',
       message: 'Your profile is already completed. Role cannot be changed after registration.',
     });
+  }
+
+  const rawUsername = req.body?.username ?? claims.userMetadata?.username;
+  if (rawUsername !== undefined && String(rawUsername).trim() !== '') {
+    user.username = await ensureUniqueUsername(rawUsername, user._id);
+  }
+
+  const preferredLanguage = req.body?.preferredLanguage;
+  if (preferredLanguage && ALLOWED_LANGUAGES.has(preferredLanguage)) {
+    user.preferredLanguage = preferredLanguage;
   }
 
   const name = String(req.body?.name || '').trim();
@@ -402,6 +597,16 @@ export async function completeProfile(req, res) {
   }
 
   await user.save();
+  if (user.username) {
+    await syncUsernameToSupabaseAdmin(user.supabaseUserId, user.username);
+  }
+  await recordAudit({
+    actor: user,
+    action: 'PROFILE_COMPLETED',
+    targetType: 'user',
+    targetId: user._id,
+    details: { role: user.role, accountStatus: user.accountStatus },
+  });
 
   return res.json({
     success: true,
@@ -419,17 +624,49 @@ export async function uploadOnboardingMedia(req, res) {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'No file uploaded' });
   }
+  assertValidUploadedBuffer(req.file);
+
   const kind = req.body?.kind === 'verification_doc' ? 'verification_doc' : 'profile_photo';
   if (kind === 'profile_photo' && !req.file.mimetype.startsWith('image/')) {
     return res.status(400).json({ success: false, message: 'Profile photo must be an image file (JPEG, PNG, WebP, GIF).' });
   }
   const folder = kind === 'verification_doc' ? 'verification-docs' : 'profiles';
   const stored = await storageService.saveUploadedFile(req.file, folder);
+
+  // Attach verification docs immediately if user record exists so download ACL works before form submit
+  if (kind === 'verification_doc' && req.supabaseClaims?.sub) {
+    await User.updateOne(
+      { supabaseUserId: req.supabaseClaims.sub },
+      { $addToSet: { verificationDocumentUrls: stored.url } },
+    ).catch(() => {});
+  }
+
   return res.status(201).json({
     success: true,
     message: 'File uploaded successfully',
     data: stored,
   });
+}
+
+export async function getProtectedVerificationDoc(req, res) {
+  const safeName = path.basename(req.params.filename || '');
+  if (!safeName || safeName !== req.params.filename) {
+    return res.status(400).json({ success: false, message: 'Invalid filename' });
+  }
+
+  const docUrl = `/uploads/verification-docs/${safeName}`;
+  const isOwner = (req.user.verificationDocumentUrls || []).includes(docUrl);
+  if (req.user.role !== 'admin' && !isOwner) {
+    return res.status(403).json({ success: false, message: 'You do not have permission to view this document' });
+  }
+
+  const fullPath = path.join(getUploadRoot(), 'verification-docs', safeName);
+  if (!fs.existsSync(fullPath)) {
+    return res.status(404).json({ success: false, message: 'Document not found' });
+  }
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  return res.sendFile(fullPath);
 }
 
 export async function getDemoAccounts(req, res) {
@@ -476,19 +713,58 @@ export async function updateProfile(req, res) {
     });
   }
 
+  let usernameChanged = false;
+  if (req.body.username !== undefined && String(req.body.username).trim() !== '') {
+    const nextUsername = await ensureUniqueUsername(req.body.username, req.user._id);
+    if (nextUsername !== req.user.username) {
+      req.user.username = nextUsername;
+      usernameChanged = true;
+    }
+  }
+
+  if (req.body.preferredLanguage !== undefined) {
+    if (!ALLOWED_LANGUAGES.has(req.body.preferredLanguage)) {
+      return res.status(400).json({ success: false, message: 'Unsupported language. Supported: en, te, hi.' });
+    }
+    req.user.preferredLanguage = req.body.preferredLanguage;
+  }
+
+  if (req.body.pinCode !== undefined && String(req.body.pinCode).trim() !== '') {
+    const pin = String(req.body.pinCode).trim();
+    if (!PIN_CODE_REGEX.test(pin)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid 6-digit PIN code.' });
+    }
+    req.user.pinCode = pin;
+  }
+
+  if (req.body.gstNumber !== undefined && String(req.body.gstNumber).trim() !== '') {
+    const gst = String(req.body.gstNumber).trim().toUpperCase();
+    if (!GST_REGEX.test(gst)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid 15-character GSTIN.' });
+    }
+    req.user.gstNumber = gst;
+  } else if (req.body.gstNumber === '') {
+    req.user.gstNumber = '';
+  }
+
+  const incomingPhone = req.body.phone !== undefined ? req.body.phone : req.body.mobile;
+  if (incomingPhone !== undefined && String(incomingPhone).trim() !== '') {
+    if (!isValidIndianMobile(incomingPhone)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid 10-digit Indian mobile number.' });
+    }
+    req.user.phone = normalizeIndianMobile(incomingPhone);
+  }
+
   const allowed = [
     'name',
-    'phone',
     'address',
     'village',
     'district',
     'state',
-    'pinCode',
     'shopName',
     'shopType',
     'company',
     'businessType',
-    'gstNumber',
     'productCategories',
     'profilePhotoUrl',
     'verificationDocumentUrls',
@@ -503,9 +779,6 @@ export async function updateProfile(req, res) {
   for (const key of allowed) {
     if (req.body[key] !== undefined) req.user[key] = req.body[key];
   }
-  if (req.body.mobile !== undefined && req.body.phone === undefined) {
-    req.user.phone = req.body.mobile;
-  }
   if (req.body.notificationPreferences && typeof req.body.notificationPreferences === 'object') {
     req.user.notificationPreferences = {
       ...(req.user.notificationPreferences?.toObject?.() || req.user.notificationPreferences || {}),
@@ -513,6 +786,18 @@ export async function updateProfile(req, res) {
     };
   }
   await req.user.save();
+
+  if (usernameChanged) {
+    await syncUsernameToSupabaseAdmin(req.user.supabaseUserId, req.user.username);
+    await recordAudit({
+      actor: req.user,
+      action: 'USERNAME_UPDATED',
+      targetType: 'user',
+      targetId: req.user._id,
+      details: { username: req.user.username },
+    });
+  }
+
   res.json({ success: true, message: 'Profile updated successfully', data: publicUser(req.user) });
 }
 

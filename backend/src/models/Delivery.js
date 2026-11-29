@@ -45,4 +45,7 @@ const deliverySchema = new mongoose.Schema({
   isDemo: { type: Boolean, default: false, index: true },
 }, { timestamps: true });
 
+deliverySchema.index({ deliveryPartnerId: 1, status: 1, isDemo: 1 });
+deliverySchema.index({ orderIds: 1 });
+
 export default mongoose.model('Delivery', deliverySchema);

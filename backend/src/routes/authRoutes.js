@@ -1,8 +1,10 @@
 import { Router } from 'express';
-import { body } from 'express-validator';
+import { body, query } from 'express-validator';
 import {
+  checkUsernameAvailability,
   completeProfile,
   getDemoAccounts,
+  loginWithUsername,
   logout,
   me,
   registerPushToken,
@@ -18,10 +20,28 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 
+router.get(
+  '/check-username',
+  [query('username').isString().trim().isLength({ min: 1, max: 30 }), validate],
+  asyncHandler(checkUsernameAvailability),
+);
+
+router.post(
+  '/username-login',
+  [
+    body('username').isString().trim().notEmpty().isLength({ max: 30 }),
+    body('password').isString().notEmpty().isLength({ max: 200 }),
+    validate,
+  ],
+  asyncHandler(loginWithUsername),
+);
+
 router.post(
   '/sync-profile',
   requireSupabaseToken,
   [
+    body('username').optional({ checkFalsy: true }).isString().trim().isLength({ min: 3, max: 24 }),
+    body('preferredLanguage').optional().isIn(['en', 'te', 'hi']),
     body('name').optional().trim().isLength({ max: 100 }),
     body('phone').optional().isString().isLength({ max: 30 }),
     body('village').optional().isString().isLength({ max: 100 }),
@@ -40,6 +60,8 @@ router.post(
   requireSupabaseToken,
   [
     body('role').isString().notEmpty(),
+    body('username').optional({ checkFalsy: true }).isString().trim().isLength({ min: 3, max: 24 }),
+    body('preferredLanguage').optional().isIn(['en', 'te', 'hi']),
     body('name').isString().trim().isLength({ min: 2, max: 100 }),
     body('phone').isString().trim().notEmpty(),
     body('address').isString().trim().isLength({ min: 5, max: 300 }),
@@ -70,7 +92,17 @@ router.post(
 router.get('/demo-accounts', asyncHandler(getDemoAccounts));
 router.post('/logout', requireAuth, asyncHandler(logout));
 router.get('/me', requireAuth, asyncHandler(me));
-router.patch('/profile', requireAuth, asyncHandler(updateProfile));
+router.patch(
+  '/profile',
+  requireAuth,
+  [
+    body('username').optional({ checkFalsy: true }).isString().trim().isLength({ min: 3, max: 24 }),
+    body('preferredLanguage').optional().isIn(['en', 'te', 'hi']),
+    body('name').optional().isString().trim().isLength({ min: 2, max: 100 }),
+    validate,
+  ],
+  asyncHandler(updateProfile),
+);
 router.post(
   '/push-token',
   requireAuth,

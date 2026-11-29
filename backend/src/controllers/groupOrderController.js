@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import GroupOrder from '../models/GroupOrder.js';
 import GroupParticipant from '../models/GroupParticipant.js';
@@ -10,44 +11,88 @@ import { demoFilterForUser } from '../utils/demoConfig.js';
 import { calculateDeliveryCharge, computeUnitPriceForQty } from '../utils/pricing.js';
 import { createNotification, notifyMany } from '../services/notificationService.js';
 import { isPartnerVerified } from '../utils/userStatus.js';
+import { recordAudit } from '../services/auditService.js';
+
+function makeCode(prefix) {
+  return `${prefix}-${Date.now()}-${randomUUID().slice(0, 6).toUpperCase()}`;
+}
+
+export async function expireOverdueGroupOrders() {
+  const now = new Date();
+  const overdue = await GroupOrder.find({
+    status: { $in: ['active', 'target_achieved'] },
+    deadline: { $lte: now },
+  }).lean();
+
+  if (!overdue.length) return 0;
+
+  let expiredCount = 0;
+  for (const grp of overdue) {
+    const updated = await GroupOrder.findOneAndUpdate(
+      { _id: grp._id, status: { $in: ['active', 'target_achieved'] } },
+      {
+        $set: { status: 'expired' },
+        $push: { statusHistory: { status: 'expired', note: 'Closing deadline passed' } },
+      },
+      { new: true },
+    );
+    if (!updated) continue;
+    expiredCount += 1;
+
+    const participants = await GroupParticipant.find({ groupOrderId: updated._id, status: 'joined' }).lean();
+    if (participants.length) {
+      await notifyMany(participants.map((p) => p.userId), {
+        type: 'group_expired',
+        title: `Collective deadline closed: ${updated.productName}`,
+        message: `"${updated.title}" closed after reaching ${updated.currentQty}/${updated.targetQty} ${updated.unit}.`,
+        metadata: { entityType: 'groupOrder', entityId: updated._id.toString(), link: '/dashboard/shopkeeper/group-orders' },
+        isDemo: updated.isDemo,
+      }).catch(() => {});
+    }
+  }
+  return expiredCount;
+}
 
 function resolveGroupPrice(group, totalQty) {
-  const thresholds = [...(group.minThresholds || [])].sort((a, b) => b.qty - a.qty);
-  const matched = thresholds.find((t) => totalQty >= t.qty);
+  const thresholds = [...(group.minThresholds || [])].sort((a, b) => Number(b.qty) - Number(a.qty));
+  const matched = thresholds.find((t) => totalQty >= Number(t.qty));
   if (matched) return Number(matched.price);
   if (totalQty >= group.targetQty) return Number(group.bulkPrice);
   return Number(group.bulkPrice);
 }
 
-async function syncGroupAggregates(group) {
+async function syncGroupAggregates(groupId) {
+  const fresh = await GroupOrder.findById(groupId);
+  if (!fresh) return null;
+
   const activeParticipants = await GroupParticipant.find({
-    groupOrderId: group._id,
+    groupOrderId: fresh._id,
     status: 'joined',
   }).lean();
 
   const totalQty = activeParticipants.reduce((sum, p) => sum + p.quantity, 0);
-  const computedPrice = resolveGroupPrice(group, totalQty);
+  const computedPrice = resolveGroupPrice(fresh, totalQty);
   const nextStatus =
-    group.status === 'active' && totalQty >= group.targetQty
+    fresh.status === 'active' && totalQty >= fresh.targetQty
       ? 'target_achieved'
-      : group.status === 'target_achieved' && totalQty < group.targetQty
+      : fresh.status === 'target_achieved' && totalQty < fresh.targetQty
       ? 'active'
-      : group.status;
+      : fresh.status;
 
-  const updated = await GroupOrder.findByIdAndUpdate(
-    group._id,
+  const updated = await GroupOrder.findOneAndUpdate(
+    { _id: fresh._id, status: { $in: ['active', 'target_achieved'] } },
     {
       $set: {
         currentQty: totalQty,
         bulkPrice: computedPrice,
-        savingsPerUnit: Math.max(0, group.unitPrice - computedPrice),
+        savingsPerUnit: Math.max(0, fresh.unitPrice - computedPrice),
         status: nextStatus,
       },
     },
     { new: true },
   );
 
-  return { group: updated, participants: activeParticipants };
+  return { group: updated || fresh, participants: activeParticipants };
 }
 
 function formatGroupOrder(group, participants, currentUserId) {
@@ -84,7 +129,9 @@ function formatGroupOrder(group, participants, currentUserId) {
 }
 
 export async function listGroupOrders(req, res) {
-  const { status, village, mine, supplierId } = req.query;
+  await expireOverdueGroupOrders();
+
+  const { status, village, mine, supplierId, page, limit } = req.query;
   const query = { ...demoFilterForUser(req.user) };
   if (status && status !== 'all') query.status = status;
   if (village) query.village = new RegExp(village.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -105,7 +152,16 @@ export async function listGroupOrders(req, res) {
     query.supplierUserId = req.user._id;
   }
 
-  const groups = await GroupOrder.find(query).sort({ createdAt: -1 }).lean();
+  const hasPaging = page !== undefined || limit !== undefined;
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const parsedLimit = hasPaging ? Math.min(100, Math.max(1, Number(limit) || 20)) : 200;
+  const skip = hasPaging ? (parsedPage - 1) * parsedLimit : 0;
+
+  const [groups, total] = await Promise.all([
+    GroupOrder.find(query).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+    GroupOrder.countDocuments(query),
+  ]);
+
   const groupIds = groups.map((g) => g._id);
   const allParticipants = await GroupParticipant.find({ groupOrderId: { $in: groupIds } }).lean();
   const byGroup = new Map();
@@ -120,10 +176,16 @@ export async function listGroupOrders(req, res) {
     formatted = formatted.filter((g) => g.myContribution > 0 || g.createdBy?.toString() === req.user._id.toString());
   }
 
-  res.json({ success: true, message: 'Group orders fetched', data: formatted });
+  res.json({
+    success: true,
+    message: 'Group orders fetched',
+    data: formatted,
+    meta: { page: parsedPage, limit: parsedLimit, total, totalPages: Math.max(1, Math.ceil(total / parsedLimit)) },
+  });
 }
 
 export async function getGroupOrder(req, res) {
+  await expireOverdueGroupOrders();
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ success: false, message: 'Group order not found' });
   }
@@ -224,7 +286,7 @@ export async function createGroupOrder(req, res) {
     isDemo: Boolean(req.user.isDemo),
   });
 
-  const synced = await syncGroupAggregates(group);
+  const synced = await syncGroupAggregates(group._id);
   if (product.supplierUserId) {
     await createNotification({
       userId: product.supplierUserId,
@@ -244,6 +306,7 @@ export async function createGroupOrder(req, res) {
 }
 
 export async function joinGroupOrder(req, res) {
+  await expireOverdueGroupOrders();
   const quantity = Number(req.body.quantity);
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ success: false, message: 'Group order not found' });
@@ -259,44 +322,68 @@ export async function joinGroupOrder(req, res) {
     return res.status(409).json({ success: false, message: `Cannot join a group in ${group.status} state` });
   }
   if (group.deadline <= new Date()) {
-    group.status = 'expired';
-    await group.save();
+    await expireOverdueGroupOrders();
     return res.status(409).json({ success: false, message: 'This collective order deadline has passed' });
   }
 
   const product = await Product.findById(group.productId);
-  if (!product || !product.isAvailable) {
+  if (!product || !product.isAvailable || product.moderationStatus === 'removed') {
     return res.status(409).json({ success: false, message: 'Product is no longer available' });
   }
 
-  const existing = await GroupParticipant.findOne({ groupOrderId: group._id, userId: req.user._id });
-  const previousQty = existing && existing.status === 'joined' ? existing.quantity : 0;
-  const projectedTotal = group.currentQty - previousQty + quantity;
-  if (projectedTotal > product.availableStock) {
+  // Atomic reserve headroom check on GroupOrder.currentQty to prevent concurrent stock over-subscription
+  const reservedGroup = await GroupOrder.findOneAndUpdate(
+    {
+      _id: group._id,
+      status: { $in: ['active', 'target_achieved'] },
+      deadline: { $gt: new Date() },
+      currentQty: { $lte: product.availableStock - quantity },
+    },
+    { $inc: { currentQty: quantity } },
+    { new: true },
+  );
+
+  if (!reservedGroup) {
     return res.status(409).json({
       success: false,
-      message: `Combined demand (${projectedTotal}) exceeds supplier stock (${product.availableStock})`,
+      message: `Combined demand exceeds supplier stock (${product.availableStock}) or group is no longer open`,
     });
   }
 
-  await GroupParticipant.findOneAndUpdate(
-    { groupOrderId: group._id, userId: req.user._id },
-    {
-      $set: {
-        shopkeeperName: req.user.name,
-        shopName: req.user.shopName || '',
-        village: req.user.village || group.village,
-        district: req.user.district || '',
-        quantity: previousQty + quantity,
-        status: 'joined',
-        isDemo: Boolean(req.user.isDemo),
+  const existing = await GroupParticipant.findOne({ groupOrderId: group._id, userId: req.user._id });
+  if (existing && existing.status === 'joined') {
+    await GroupParticipant.updateOne(
+      { _id: existing._id },
+      {
+        $inc: { quantity },
+        $set: {
+          shopkeeperName: req.user.name,
+          shopName: req.user.shopName || '',
+          village: req.user.village || group.village,
+          district: req.user.district || '',
+        },
       },
-    },
-    { upsert: true, new: true },
-  );
+    );
+  } else {
+    await GroupParticipant.findOneAndUpdate(
+      { groupOrderId: group._id, userId: req.user._id },
+      {
+        $set: {
+          shopkeeperName: req.user.name,
+          shopName: req.user.shopName || '',
+          village: req.user.village || group.village,
+          district: req.user.district || '',
+          quantity,
+          status: 'joined',
+          isDemo: Boolean(req.user.isDemo),
+        },
+      },
+      { upsert: true, new: true },
+    );
+  }
 
   const wasTargetAchieved = group.status === 'target_achieved';
-  const synced = await syncGroupAggregates(group);
+  const synced = await syncGroupAggregates(group._id);
   const participantIds = synced.participants.map((p) => p.userId);
 
   if (!wasTargetAchieved && synced.group.status === 'target_achieved') {
@@ -326,6 +413,7 @@ export async function joinGroupOrder(req, res) {
 }
 
 export async function withdrawFromGroupOrder(req, res) {
+  await expireOverdueGroupOrders();
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ success: false, message: 'Group order not found' });
   }
@@ -350,7 +438,7 @@ export async function withdrawFromGroupOrder(req, res) {
 
   participant.status = 'withdrawn';
   await participant.save();
-  const synced = await syncGroupAggregates(group);
+  const synced = await syncGroupAggregates(group._id);
 
   res.json({
     success: true,
@@ -360,6 +448,7 @@ export async function withdrawFromGroupOrder(req, res) {
 }
 
 export async function cancelGroupOrder(req, res) {
+  await expireOverdueGroupOrders();
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ success: false, message: 'Group order not found' });
   }
@@ -390,6 +479,7 @@ export async function cancelGroupOrder(req, res) {
 }
 
 export async function supplierGroupAction(req, res) {
+  await expireOverdueGroupOrders();
   const { action, note = '' } = req.body;
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ success: false, message: 'Group order not found' });
@@ -402,9 +492,8 @@ export async function supplierGroupAction(req, res) {
     return res.status(403).json({ success: false, message: 'You can only manage group orders for your products' });
   }
 
-  const participants = await GroupParticipant.find({ groupOrderId: group._id, status: 'joined' });
-
   if (action === 'reject') {
+    const participants = await GroupParticipant.find({ groupOrderId: group._id, status: 'joined' });
     if (!['active', 'target_achieved'].includes(group.status)) {
       return res.status(409).json({ success: false, message: 'Only open group orders can be rejected' });
     }
@@ -419,10 +508,18 @@ export async function supplierGroupAction(req, res) {
       metadata: { entityType: 'groupOrder', entityId: group._id.toString(), link: '/dashboard/shopkeeper/group-orders' },
       isDemo: group.isDemo,
     });
+    await recordAudit({
+      actor: req.user,
+      action: 'SUPPLIER_GROUP_ACTION',
+      targetType: 'group_order',
+      targetId: group._id,
+      details: { action, note },
+    });
     return res.json({ success: true, message: 'Group order rejected', data: formatGroupOrder(group, participants, req.user._id) });
   }
 
   if (action === 'processing') {
+    const participants = await GroupParticipant.find({ groupOrderId: group._id, status: { $in: ['joined', 'converted'] } });
     if (group.status !== 'confirmed') {
       return res.status(409).json({ success: false, message: 'Group order must be confirmed first' });
     }
@@ -433,183 +530,224 @@ export async function supplierGroupAction(req, res) {
       $set: { status: 'processing' },
       $push: { statusHistory: { status: 'processing', note: 'Packing collective lot', updatedBy: req.user._id } },
     });
+    await recordAudit({
+      actor: req.user,
+      action: 'SUPPLIER_GROUP_ACTION',
+      targetType: 'group_order',
+      targetId: group._id,
+      details: { action, note },
+    });
     return res.json({ success: true, message: 'Group order marked processing', data: formatGroupOrder(group, participants, req.user._id) });
   }
 
   if (action === 'accept') {
-    if (!['active', 'target_achieved'].includes(group.status)) {
-      return res.status(409).json({ success: false, message: `Group order is already ${group.status}` });
+    // 1. Atomically acquire confirming lock FIRST so concurrent participants cannot join mid-conversion
+    const prevStatus = group.status;
+    const locked = await GroupOrder.findOneAndUpdate(
+      { _id: group._id, status: { $in: ['active', 'target_achieved'] }, deadline: { $gt: new Date() } },
+      { $set: { status: 'confirming' } },
+      { new: true },
+    );
+    if (!locked) {
+      return res.status(409).json({ success: false, message: 'Group order is expired, already confirmed, or being updated' });
     }
-    if (participants.length === 0 || group.currentQty <= 0) {
+
+    const participants = await GroupParticipant.find({ groupOrderId: locked._id, status: 'joined' });
+    const confirmedQty = participants.reduce((sum, p) => sum + p.quantity, 0);
+    if (participants.length === 0 || confirmedQty <= 0) {
+      await GroupOrder.updateOne({ _id: locked._id }, { $set: { status: prevStatus } });
       return res.status(409).json({ success: false, message: 'Cannot confirm an empty group order' });
     }
 
     const updatedProduct = await Product.findOneAndUpdate(
-      { _id: group.productId, availableStock: { $gte: group.currentQty } },
-      { $inc: { availableStock: -group.currentQty } },
+      { _id: locked.productId, availableStock: { $gte: confirmedQty } },
+      { $inc: { availableStock: -confirmedQty } },
       { new: true },
     );
     if (!updatedProduct) {
+      await GroupOrder.updateOne({ _id: locked._id }, { $set: { status: prevStatus } });
       return res.status(409).json({ success: false, message: 'Insufficient supplier stock to confirm this collective order' });
     }
 
-    const lockedPrice = resolveGroupPrice(group, group.currentQty);
-    const lockUpdate = await GroupOrder.findOneAndUpdate(
-      { _id: group._id, status: { $in: ['active', 'target_achieved'] } },
-      {
-        $set: {
-          status: 'confirmed',
-          lockedBulkPrice: lockedPrice,
-          bulkPrice: lockedPrice,
-          savingsPerUnit: Math.max(0, group.unitPrice - lockedPrice),
-        },
-        $push: {
-          statusHistory: { status: 'confirmed', note: note || 'Bulk price locked and confirmed by supplier', updatedBy: req.user._id },
-        },
-      },
-      { new: true },
-    );
+    const lockedPrice = resolveGroupPrice(locked, confirmedQty);
+    const createdOrderIds = [];
+    const createdInvoiceIds = [];
+    let createdDeliveryId = null;
 
-    if (!lockUpdate) {
-      await Product.updateOne({ _id: group.productId }, { $inc: { availableStock: group.currentQty } });
-      return res.status(409).json({ success: false, message: 'Group order state changed concurrently' });
-    }
+    try {
+      const supplierDoc = await User.findById(updatedProduct.supplierUserId || req.user._id).lean();
+      const createdOrders = [];
+      for (const part of participants) {
+        const shopkeeper = await User.findById(part.userId).lean();
+        const subtotal = lockedPrice * part.quantity;
+        const savings = Math.max(0, (locked.unitPrice - lockedPrice) * part.quantity);
+        const deliveryCharge = calculateDeliveryCharge(subtotal, locked.deliveryMode);
+        const orderNumber = makeCode('ORD');
+        const invoiceNo = makeCode('INV');
 
-    const supplierDoc = await User.findById(updatedProduct.supplierUserId || req.user._id).lean();
-    const createdOrders = [];
-    for (const part of participants) {
-      const shopkeeper = await User.findById(part.userId).lean();
-      const subtotal = lockedPrice * part.quantity;
-      const savings = Math.max(0, (group.unitPrice - lockedPrice) * part.quantity);
-      const deliveryCharge = calculateDeliveryCharge(subtotal, group.deliveryMode);
-      const orderNumber = `ORD-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const invoiceNo = `INV-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-      const order = await Order.create({
-        orderNumber,
-        orderType: 'collective',
-        shopkeeperId: part.userId,
-        shopkeeperName: part.shopkeeperName,
-        shopName: part.shopName,
-        village: part.village,
-        district: part.district,
-        state: shopkeeper?.state || '',
-        deliveryAddress: group.collectionPointAddress || `${part.village} Village Hub`,
-        supplierId: group.supplierId,
-        supplierUserId: updatedProduct.supplierUserId || req.user._id,
-        supplierName: group.supplierName,
-        groupOrderId: group._id,
-        items: [{
-          productId: updatedProduct._id,
-          productName: updatedProduct.name,
-          productVariant: updatedProduct.variant || '',
-          unit: updatedProduct.unit || 'unit',
-          quantity: part.quantity,
-          fulfilledQuantity: 0,
-          retailUnitPrice: group.unitPrice,
-          unitPrice: lockedPrice,
-          lineTotal: subtotal,
-          savings,
-        }],
-        subtotalAmount: subtotal,
-        deliveryCharge,
-        totalAmount: subtotal + deliveryCharge,
-        totalSavings: savings,
-        deliveryMode: group.deliveryMode,
-        status: 'accepted',
-        paymentStatus: group.isDemo ? 'demo' : 'pending',
-        invoiceNo,
-        statusHistory: [{ status: 'accepted', note: 'Confirmed via collective group order', updatedBy: req.user._id }],
-        isDemo: group.isDemo,
-      });
-
-      const invoice = await Invoice.create({
-        invoiceNo,
-        orderId: order._id,
-        shopkeeperId: part.userId,
-        supplierUserId: updatedProduct.supplierUserId || req.user._id,
-        orderType: 'collective',
-        buyerDetails: {
-          name: part.shopkeeperName,
+        const order = await Order.create({
+          orderNumber,
+          orderType: 'collective',
+          shopkeeperId: part.userId,
+          shopkeeperName: part.shopkeeperName,
           shopName: part.shopName,
           village: part.village,
           district: part.district,
           state: shopkeeper?.state || '',
-          phone: shopkeeper?.phone || '',
-          email: shopkeeper?.email || '',
+          deliveryAddress: locked.collectionPointAddress || `${part.village} Village Hub`,
+          supplierId: locked.supplierId,
+          supplierUserId: updatedProduct.supplierUserId || req.user._id,
+          supplierName: locked.supplierName,
+          groupOrderId: locked._id,
+          items: [{
+            productId: updatedProduct._id,
+            productName: updatedProduct.name,
+            productVariant: updatedProduct.variant || '',
+            unit: updatedProduct.unit || 'unit',
+            quantity: part.quantity,
+            fulfilledQuantity: 0,
+            retailUnitPrice: locked.unitPrice,
+            unitPrice: lockedPrice,
+            lineTotal: subtotal,
+            savings,
+          }],
+          subtotalAmount: subtotal,
+          deliveryCharge,
+          totalAmount: subtotal + deliveryCharge,
+          totalSavings: savings,
+          deliveryMode: locked.deliveryMode,
+          status: 'accepted',
+          paymentStatus: locked.isDemo ? 'demo' : 'pending',
+          invoiceNo,
+          statusHistory: [{ status: 'accepted', note: 'Confirmed via collective group order', updatedBy: req.user._id }],
+          isDemo: locked.isDemo,
+        });
+        createdOrderIds.push(order._id);
+
+        const invoice = await Invoice.create({
+          invoiceNo,
+          orderId: order._id,
+          shopkeeperId: part.userId,
+          supplierUserId: updatedProduct.supplierUserId || req.user._id,
+          orderType: 'collective',
+          buyerDetails: {
+            name: part.shopkeeperName,
+            shopName: part.shopName,
+            village: part.village,
+            district: part.district,
+            state: shopkeeper?.state || '',
+            phone: shopkeeper?.phone || '',
+            email: shopkeeper?.email || '',
+            gstNumber: shopkeeper?.gstNumber || '',
+          },
+          sellerDetails: {
+            name: supplierDoc?.name || locked.supplierName,
+            company: supplierDoc?.company || locked.supplierName,
+            location: supplierDoc?.location || updatedProduct.location || '',
+            phone: supplierDoc?.phone || '',
+            email: supplierDoc?.email || '',
+            gstNumber: supplierDoc?.gstNumber || '',
+          },
+          items: order.items,
+          subtotalAmount: subtotal,
+          deliveryCharge,
+          totalAmount: order.totalAmount,
+          totalSavings: savings,
+          isDemo: locked.isDemo,
+        });
+        createdInvoiceIds.push(invoice._id);
+
+        order.invoiceId = invoice._id;
+        await order.save();
+        part.status = 'converted';
+        part.orderId = order._id;
+        await part.save();
+        createdOrders.push(order);
+      }
+
+      const delivery = await Delivery.create({
+        taskCode: makeCode('DEL'),
+        orderId: createdOrders[0]?._id || null,
+        orderIds: createdOrders.map((o) => o._id),
+        groupOrderId: locked._id,
+        deliveryMode: locked.deliveryMode,
+        supplierUserId: updatedProduct.supplierUserId || req.user._id,
+        shopkeeperId: createdOrders[0]?.shopkeeperId || null,
+        productSummary: `${updatedProduct.name} (${updatedProduct.variant || updatedProduct.unit})`,
+        totalUnits: confirmedQty,
+        pickupLocation: supplierDoc?.location || updatedProduct.location || 'Supplier Depot',
+        pickupAddress: supplierDoc?.address || supplierDoc?.location || 'Supplier Warehouse Hub',
+        dropLocation: locked.deliveryMode === 'collection_point' ? `${locked.village} Common Collection Hub` : `${locked.village} Shops`,
+        dropAddress: locked.collectionPointAddress || `${locked.village} Panchayat Collection Center`,
+        village: locked.village,
+        status: 'pending_assignment',
+        timeline: [{ status: 'pending_assignment', label: 'Awaiting Delivery Partner', note: 'Collective order confirmed by supplier' }],
+        isDemo: locked.isDemo,
+      });
+      createdDeliveryId = delivery._id;
+
+      await Order.updateMany(
+        { _id: { $in: createdOrders.map((o) => o._id) } },
+        { $set: { deliveryId: delivery._id } },
+      );
+
+      const finalizedGroup = await GroupOrder.findOneAndUpdate(
+        { _id: locked._id },
+        {
+          $set: {
+            status: 'confirmed',
+            currentQty: confirmedQty,
+            lockedBulkPrice: lockedPrice,
+            bulkPrice: lockedPrice,
+            savingsPerUnit: Math.max(0, locked.unitPrice - lockedPrice),
+          },
+          $push: {
+            statusHistory: { status: 'confirmed', note: note || 'Bulk price locked and confirmed by supplier', updatedBy: req.user._id },
+          },
         },
-        sellerDetails: {
-          name: supplierDoc?.name || group.supplierName,
-          company: supplierDoc?.company || group.supplierName,
-          location: supplierDoc?.location || updatedProduct.location || '',
-          phone: supplierDoc?.phone || '',
-          email: supplierDoc?.email || '',
-        },
-        items: order.items,
-        subtotalAmount: subtotal,
-        deliveryCharge,
-        totalAmount: order.totalAmount,
-        totalSavings: savings,
-        isDemo: group.isDemo,
+        { new: true },
+      );
+
+      if (updatedProduct.availableStock <= updatedProduct.lowStockThreshold && updatedProduct.supplierUserId) {
+        await createNotification({
+          userId: updatedProduct.supplierUserId,
+          type: 'stock_alert',
+          title: `Low stock alert: ${updatedProduct.name}`,
+          message: `Stock dropped to ${updatedProduct.availableStock} ${updatedProduct.unit} after confirming ${locked.title}.`,
+          metadata: { entityType: 'product', entityId: updatedProduct._id.toString(), link: '/dashboard/supplier/inventory' },
+          isDemo: locked.isDemo,
+        });
+      }
+
+      await notifyMany(participants.map((p) => p.userId), {
+        type: 'group_confirmed',
+        title: `Group order confirmed: ${locked.productName}`,
+        message: `Bulk price locked at ₹${lockedPrice}/${updatedProduct.unit}. Your order and invoice are ready!`,
+        metadata: { entityType: 'groupOrder', entityId: locked._id.toString(), link: '/dashboard/shopkeeper/tracking' },
+        isDemo: locked.isDemo,
       });
 
-      order.invoiceId = invoice._id;
-      await order.save();
-      part.status = 'converted';
-      part.orderId = order._id;
-      await part.save();
-      createdOrders.push(order);
-    }
-
-    const delivery = await Delivery.create({
-      taskCode: `DEL-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      orderId: createdOrders[0]?._id || null,
-      orderIds: createdOrders.map((o) => o._id),
-      groupOrderId: group._id,
-      deliveryMode: group.deliveryMode,
-      supplierUserId: updatedProduct.supplierUserId || req.user._id,
-      shopkeeperId: createdOrders[0]?.shopkeeperId || null,
-      productSummary: `${updatedProduct.name} (${updatedProduct.variant || updatedProduct.unit})`,
-      totalUnits: group.currentQty,
-      pickupLocation: supplierDoc?.location || updatedProduct.location || 'Supplier Depot',
-      pickupAddress: supplierDoc?.location || 'Supplier Warehouse Hub',
-      dropLocation: group.deliveryMode === 'collection_point' ? `${group.village} Common Collection Hub` : `${group.village} Shops`,
-      dropAddress: group.collectionPointAddress || `${group.village} Panchayat Collection Center`,
-      village: group.village,
-      status: 'pending_assignment',
-      timeline: [{ status: 'pending_assignment', label: 'Awaiting Delivery Partner', note: 'Collective order confirmed by supplier' }],
-      isDemo: group.isDemo,
-    });
-
-    await Order.updateMany(
-      { _id: { $in: createdOrders.map((o) => o._id) } },
-      { $set: { deliveryId: delivery._id } },
-    );
-
-    if (updatedProduct.availableStock <= updatedProduct.lowStockThreshold && updatedProduct.supplierUserId) {
-      await createNotification({
-        userId: updatedProduct.supplierUserId,
-        type: 'stock_alert',
-        title: `Low stock alert: ${updatedProduct.name}`,
-        message: `Stock dropped to ${updatedProduct.availableStock} ${updatedProduct.unit} after confirming ${group.title}.`,
-        metadata: { entityType: 'product', entityId: updatedProduct._id.toString(), link: '/dashboard/supplier/inventory' },
-        isDemo: group.isDemo,
+      await recordAudit({
+        actor: req.user,
+        action: 'SUPPLIER_GROUP_ACTION',
+        targetType: 'group_order',
+        targetId: locked._id,
+        details: { action, lockedPrice, confirmedQty },
       });
+
+      return res.json({
+        success: true,
+        message: 'Collective order confirmed, stock reserved, and invoices generated',
+        data: formatGroupOrder(finalizedGroup, participants, req.user._id),
+      });
+    } catch (err) {
+      await Product.updateOne({ _id: locked.productId }, { $inc: { availableStock: confirmedQty } }).catch(() => {});
+      if (createdOrderIds.length) await Order.deleteMany({ _id: { $in: createdOrderIds } }).catch(() => {});
+      if (createdInvoiceIds.length) await Invoice.deleteMany({ _id: { $in: createdInvoiceIds } }).catch(() => {});
+      if (createdDeliveryId) await Delivery.deleteOne({ _id: createdDeliveryId }).catch(() => {});
+      await GroupOrder.updateOne({ _id: locked._id }, { $set: { status: prevStatus } }).catch(() => {});
+      throw err;
     }
-
-    await notifyMany(participants.map((p) => p.userId), {
-      type: 'group_confirmed',
-      title: `Group order confirmed: ${group.productName}`,
-      message: `Bulk price locked at ₹${lockedPrice}/${updatedProduct.unit}. Your order and invoice are ready!`,
-      metadata: { entityType: 'groupOrder', entityId: group._id.toString(), link: '/dashboard/shopkeeper/tracking' },
-      isDemo: group.isDemo,
-    });
-
-    return res.json({
-      success: true,
-      message: 'Collective order confirmed, stock reserved, and invoices generated',
-      data: formatGroupOrder(lockUpdate, participants, req.user._id),
-    });
   }
 
   return res.status(400).json({ success: false, message: 'Unsupported supplier action' });

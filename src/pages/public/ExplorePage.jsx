@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import Footer from '../../components/layout/Footer';
 import { categories } from '../../data/products';
 import { useProducts } from '../../hooks/useProducts';
@@ -12,12 +13,16 @@ import { ShoppingCart, X, Eye, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function ExplorePage() {
+  const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('all');
   const [villageFilter, setVillageFilter] = useState('');
+  const [page, setPage] = useState(1);
   const [cartOpen, setCartOpen] = useState(false);
   const [detailProduct, setDetailProduct] = useState(null);
   const [checkingOut, setCheckingOut] = useState(false);
+  const [deliveryMode, setDeliveryMode] = useState('individual');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
   const { products, loading } = useProducts();
   const { currentUser } = useAuth();
   const { addToCart, cart, removeFromCart, updateQty, totalItems, totalAmount, totalSavings, checkout } = useCart();
@@ -27,6 +32,11 @@ export default function ExplorePage() {
     .filter(p => cat === 'all' || p.categoryId === cat)
     .filter(p => !villageFilter || `${p.location || ''} ${(p.serviceVillages || []).join(' ')}`.toLowerCase().includes(villageFilter.toLowerCase()))
     .filter(p => p.name.toLowerCase().includes(search.toLowerCase()) || p.category.toLowerCase().includes(search.toLowerCase()));
+
+  const pageSize = 15;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedProducts = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const handleAdd = async (p) => {
     try {
@@ -46,7 +56,10 @@ export default function ExplorePage() {
     }
     setCheckingOut(true);
     try {
-      const res = await checkout({ deliveryMode: 'individual' });
+      const res = await checkout({
+        deliveryMode,
+        deliveryAddress: deliveryAddress.trim(),
+      });
       toast.success(`Order placed! ${res?.orders?.length || 1} order(s) created.`);
       setCartOpen(false);
       if (currentUser.role === 'shopkeeper') navigate('/dashboard/shopkeeper/tracking');
@@ -120,7 +133,7 @@ export default function ExplorePage() {
             <div className="py-12 text-center text-sm text-[#64746B]">Loading catalog...</div>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              {filtered.map((p, i) => (
+              {paginatedProducts.map((p, i) => (
                 <motion.div
                   key={p.id}
                   initial={{ opacity: 0, y: 12 }}
@@ -130,16 +143,18 @@ export default function ExplorePage() {
                   className="glass-card overflow-hidden group flex flex-col justify-between"
                 >
                   <div className="relative h-36 bg-gray-100/50 overflow-hidden">
-                    <img
-                      src={resolveMediaUrl(p.image)}
-                      alt={p.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      onError={e => { e.target.src = `https://placehold.co/300x200/E8F2EA/174C38?text=${encodeURIComponent(p.name[0])}`; }}
-                    />
+                    <Link to={`/products/${p.id}`}>
+                      <img
+                        src={resolveMediaUrl(p.image)}
+                        alt={p.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        onError={e => { e.target.src = `https://placehold.co/300x200/E8F2EA/174C38?text=${encodeURIComponent(p.name[0])}`; }}
+                      />
+                    </Link>
                     <button
                       onClick={() => setDetailProduct(p)}
                       className="absolute top-2 right-2 p-1.5 bg-white/80 backdrop-blur-sm rounded-lg opacity-0 group-hover:opacity-100 transition-opacity text-gray-700 hover:text-forest-700 shadow-xs"
-                      title="Quick Details"
+                      title={t('marketplace.viewDetails')}
                     >
                       <Eye className="w-3.5 h-3.5" />
                     </button>
@@ -147,7 +162,7 @@ export default function ExplorePage() {
                   <div className="p-3.5 flex flex-col justify-between flex-1">
                     <div>
                       <div className="text-[11px] font-medium text-[#64746B] mb-0.5">{p.category}</div>
-                      <div className="font-bold text-[#17251F] text-sm leading-snug line-clamp-1">{p.name}</div>
+                      <Link to={`/products/${p.id}`} className="font-bold text-[#17251F] text-sm leading-snug line-clamp-1 hover:text-forest-700">{p.name}</Link>
                       <div className="text-xs text-[#64746B] mt-0.5 mb-2">{p.variant} · {p.supplier}</div>
                     </div>
 
@@ -155,10 +170,10 @@ export default function ExplorePage() {
                       <div className="flex items-center justify-between mb-2">
                         <div>
                           <div className="text-xs text-gray-400 line-through">₹{p.unitPrice}</div>
-                          <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-forest-600">bulk</span></div>
+                          <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-forest-600">{t('marketplace.bulkPrice')}</span></div>
                         </div>
                         <div className="text-[11px] font-bold text-amber-600 bg-amber-50/80 px-2 py-0.5 rounded-md border border-amber-100">
-                          Save ₹{Math.max(0, p.unitPrice - p.bulkPrice)}
+                          {t('marketplace.savePerUnit')} ₹{Math.max(0, p.unitPrice - p.bulkPrice)}
                         </div>
                       </div>
 
@@ -166,12 +181,19 @@ export default function ExplorePage() {
                         onClick={() => handleAdd(p)}
                         className="btn-primary w-full flex items-center justify-center gap-1.5 py-2 text-xs"
                       >
-                        <ShoppingCart className="w-3 h-3" /> Add to Cart
+                        <ShoppingCart className="w-3 h-3" /> {t('marketplace.addToCart')}
                       </button>
                     </div>
                   </div>
                 </motion.div>
               ))}
+            </div>
+          )}
+          {!loading && totalPages > 1 && (
+            <div className="flex items-center justify-center gap-3 mt-6 text-xs">
+              <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={safePage <= 1} className="btn-secondary py-1.5 px-3 disabled:opacity-50">{t('common.prevPage')}</button>
+              <span className="font-semibold text-[#64746B]">{t('common.page')} {safePage} / {totalPages}</span>
+              <button type="button" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="btn-secondary py-1.5 px-3 disabled:opacity-50">{t('common.nextPage')}</button>
             </div>
           )}
         </div>
@@ -260,14 +282,27 @@ export default function ExplorePage() {
               </div>
 
               <div className="p-4 border-t border-gray-100 bg-white/60 space-y-3">
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-bold text-[#17251F]">{t('cart.deliveryMode')}</label>
+                  <select className="input text-xs py-1.5" value={deliveryMode} onChange={e => setDeliveryMode(e.target.value)}>
+                    <option value="individual">{t('cart.individualDelivery')}</option>
+                    <option value="collection_point">{t('cart.collectionHubDelivery')}</option>
+                  </select>
+                  <input
+                    className="input text-xs py-1.5"
+                    placeholder={t('cart.deliveryAddress')}
+                    value={deliveryAddress}
+                    onChange={e => setDeliveryAddress(e.target.value)}
+                  />
+                </div>
                 {totalSavings > 0 && (
                   <div className="flex justify-between text-xs text-forest-700 font-bold">
-                    <span>Wholesale Savings</span>
+                    <span>{t('cart.wholesaleSavings')}</span>
                     <span>₹{totalSavings.toLocaleString()}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-extrabold text-[#17251F] text-base">
-                  <span>Total Order Estimate</span>
+                  <span>{t('cart.totalEstimate')}</span>
                   <span className="text-forest-700">₹{totalAmount.toLocaleString()}</span>
                 </div>
                 <button
@@ -275,7 +310,7 @@ export default function ExplorePage() {
                   disabled={checkingOut}
                   className="btn-primary w-full py-3 text-xs disabled:opacity-60"
                 >
-                  {checkingOut ? 'Placing Order...' : currentUser ? 'Place Wholesale Order' : 'Sign In to Checkout'}
+                  {checkingOut ? t('cart.placingOrder') : currentUser ? t('cart.placeOrder') : t('common.login')}
                 </button>
               </div>
             </motion.div>

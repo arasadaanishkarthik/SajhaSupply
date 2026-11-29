@@ -1,11 +1,14 @@
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
+import Order from '../models/Order.js';
+import GroupOrder from '../models/GroupOrder.js';
 import Review from '../models/Review.js';
 import User from '../models/User.js';
 import { demoFilterForUser } from '../utils/demoConfig.js';
 import { storageService } from '../services/storageService.js';
 import { createNotification } from '../services/notificationService.js';
 import { isPartnerVerified } from '../utils/userStatus.js';
+import { assertValidUploadedBuffer } from '../middleware/upload.js';
 
 export function toLegacyProduct(p) {
   const obj = p.toObject ? p.toObject() : p;
@@ -27,12 +30,57 @@ async function findProductByParam(idParam) {
     : Product.findOne({ legacyId: idParam });
 }
 
+function escapeRegex(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function validatePricingInvariants({ price, wholesalePrice, bulkTiers }) {
+  const retail = Number(price);
+  const wholesale = Number(wholesalePrice);
+  if (Number.isNaN(retail) || Number.isNaN(wholesale) || retail < 0 || wholesale < 0) {
+    return 'Prices must be non-negative numbers';
+  }
+  if (wholesale > retail) {
+    return 'Wholesale price cannot exceed retail unit price';
+  }
+  if (Array.isArray(bulkTiers)) {
+    for (const tier of bulkTiers) {
+      const tp = Number(tier?.price);
+      const tq = Number(tier?.minQty);
+      if (Number.isNaN(tp) || Number.isNaN(tq) || tq < 1 || tp < 0) {
+        return 'Each bulk tier requires valid minQty >= 1 and price >= 0';
+      }
+      if (tp > retail) {
+        return 'Bulk tier price cannot exceed retail unit price';
+      }
+    }
+  }
+  return null;
+}
+
 export async function listProducts(req, res) {
-  const { category, search, sort, village, supplierId, inStock, lowStock, mine } = req.query;
-  const query = {
-    ...demoFilterForUser(req.user),
-    moderationStatus: { $ne: 'removed' },
-  };
+  const {
+    category,
+    search,
+    sort,
+    village,
+    supplierId,
+    inStock,
+    lowStock,
+    mine,
+    minPrice,
+    maxPrice,
+    minRating,
+    tags,
+    page,
+    limit,
+    paginated,
+  } = req.query;
+
+  const andClauses = [
+    demoFilterForUser(req.user),
+    { moderationStatus: { $ne: 'removed' } },
+  ];
 
   if (req.user?.role === 'supplier' && mine === 'true') {
     if (!isPartnerVerified(req.user)) {
@@ -42,31 +90,69 @@ export async function listProducts(req, res) {
         message: 'Your supplier account is awaiting admin verification.',
       });
     }
-    query.$or = [
-      { supplierUserId: req.user._id },
-      { supplierId: req.user._id.toString() },
-    ];
+    andClauses.push({
+      $or: [
+        { supplierUserId: req.user._id },
+        { supplierId: req.user._id.toString() },
+      ],
+    });
   } else if (req.user?.role !== 'admin') {
-    query.isAvailable = true;
+    andClauses.push({ isAvailable: true });
   }
 
-  if (category && category !== 'all') query.categoryId = category;
-  if (supplierId) {
-    query.$or = [
-      { supplierId },
-      ...(mongoose.isValidObjectId(supplierId) ? [{ supplierUserId: supplierId }] : []),
-    ];
+  if (category && category !== 'all') {
+    const catRegex = new RegExp(`^${escapeRegex(category)}$`, 'i');
+    andClauses.push({ $or: [{ categoryId: category }, { category: catRegex }] });
   }
-  if (village) {
-    const regex = new RegExp(village.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    query.$and = query.$and || [];
-    query.$and.push({
-      $or: [{ location: regex }, { serviceVillages: regex }],
+
+  if (supplierId) {
+    andClauses.push({
+      $or: [
+        { supplierId },
+        ...(mongoose.isValidObjectId(supplierId) ? [{ supplierUserId: supplierId }] : []),
+      ],
     });
   }
-  if (inStock === 'true') query.availableStock = { $gt: 0 };
-  if (lowStock === 'true') query.$expr = { $lte: ['$availableStock', '$lowStockThreshold'] };
-  if (search) query.$text = { $search: search };
+
+  if (village) {
+    const regex = new RegExp(escapeRegex(village), 'i');
+    andClauses.push({ $or: [{ location: regex }, { serviceVillages: regex }] });
+  }
+
+  if (inStock === 'true') andClauses.push({ availableStock: { $gt: 0 } });
+  if (lowStock === 'true') andClauses.push({ $expr: { $lte: ['$availableStock', '$lowStockThreshold'] } });
+
+  if (minPrice !== undefined || maxPrice !== undefined) {
+    const priceRange = {};
+    if (minPrice !== undefined && minPrice !== '') priceRange.$gte = Number(minPrice);
+    if (maxPrice !== undefined && maxPrice !== '') priceRange.$lte = Number(maxPrice);
+    if (Object.keys(priceRange).length > 0) andClauses.push({ wholesalePrice: priceRange });
+  }
+
+  if (minRating !== undefined && minRating !== '') {
+    andClauses.push({ rating: { $gte: Number(minRating) } });
+  }
+
+  if (tags) {
+    const tagList = String(tags).split(',').map((t) => t.trim()).filter(Boolean);
+    if (tagList.length > 0) andClauses.push({ tags: { $in: tagList } });
+  }
+
+  if (search && String(search).trim()) {
+    const searchRegex = new RegExp(escapeRegex(String(search).trim()), 'i');
+    andClauses.push({
+      $or: [
+        { name: searchRegex },
+        { description: searchRegex },
+        { category: searchRegex },
+        { supplier: searchRegex },
+        { location: searchRegex },
+        { variant: searchRegex },
+      ],
+    });
+  }
+
+  const query = andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
 
   const sortMap = {
     'price-asc': { wholesalePrice: 1 },
@@ -75,8 +161,30 @@ export async function listProducts(req, res) {
     newest: { createdAt: -1 },
   };
 
-  const products = await Product.find(query).sort(sortMap[sort] || { name: 1 }).lean();
-  res.json({ success: true, message: 'Products fetched successfully', data: products.map(toLegacyProduct) });
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const hasExplicitPagination = page !== undefined || limit !== undefined || paginated === 'true';
+  const parsedLimit = hasExplicitPagination ? Math.min(100, Math.max(1, Number(limit) || 20)) : 500;
+  const skip = hasExplicitPagination ? (parsedPage - 1) * parsedLimit : 0;
+
+  const [products, total] = await Promise.all([
+    Product.find(query).sort(sortMap[sort] || { name: 1 }).skip(skip).limit(parsedLimit).lean(),
+    Product.countDocuments(query),
+  ]);
+
+  const items = products.map(toLegacyProduct);
+  const meta = {
+    page: parsedPage,
+    limit: parsedLimit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / parsedLimit)),
+  };
+
+  res.json({
+    success: true,
+    message: 'Products fetched successfully',
+    data: paginated === 'true' ? { items, ...meta } : items,
+    meta,
+  });
 }
 
 export async function getProduct(req, res) {
@@ -86,6 +194,10 @@ export async function getProduct(req, res) {
   }
   if (Boolean(product.isDemo) !== Boolean(req.user?.isDemo)) {
     return res.status(404).json({ success: false, message: 'Product not found' });
+  }
+  const isOwner = req.user && (product.supplierUserId?.equals(req.user._id) || product.supplierId === req.user._id.toString());
+  if (!product.isAvailable && req.user?.role !== 'admin' && !isOwner) {
+    return res.status(404).json({ success: false, message: 'Product is currently unavailable' });
   }
   res.json({ success: true, message: 'Product fetched successfully', data: toLegacyProduct(product) });
 }
@@ -110,6 +222,11 @@ export async function createProduct(req, res) {
     unit = 'unit',
     tags = [],
   } = req.body;
+
+  const pricingError = validatePricingInvariants({ price, wholesalePrice, bulkTiers });
+  if (pricingError) {
+    return res.status(400).json({ success: false, message: pricingError });
+  }
 
   const computedCategoryId = categoryId || category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const product = await Product.create({
@@ -152,6 +269,14 @@ export async function updateProduct(req, res) {
     return res.status(403).json({ success: false, message: 'Cross-environment product modification is forbidden' });
   }
 
+  const nextPrice = req.body.price !== undefined ? Number(req.body.price) : product.price;
+  const nextWholesale = req.body.wholesalePrice !== undefined ? Number(req.body.wholesalePrice) : product.wholesalePrice;
+  const nextTiers = req.body.bulkTiers !== undefined ? req.body.bulkTiers : product.bulkTiers;
+  const pricingError = validatePricingInvariants({ price: nextPrice, wholesalePrice: nextWholesale, bulkTiers: nextTiers });
+  if (pricingError) {
+    return res.status(400).json({ success: false, message: pricingError });
+  }
+
   const prevPrice = product.price;
   const prevWholesale = product.wholesalePrice;
   const fields = [
@@ -162,6 +287,9 @@ export async function updateProduct(req, res) {
   ];
   for (const key of fields) {
     if (req.body[key] !== undefined) product[key] = req.body[key];
+  }
+  if (req.body.category && !req.body.categoryId) {
+    product.categoryId = req.body.category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
   if (req.body.image) {
     product.images = [req.body.image, ...(product.images || []).filter((img) => img !== req.body.image)];
@@ -210,6 +338,18 @@ export async function deleteProduct(req, res) {
     return res.status(403).json({ success: false, message: 'Cross-environment deletion is forbidden' });
   }
 
+  const [hasOrders, hasGroups] = await Promise.all([
+    Order.exists({ 'items.productId': product._id }),
+    GroupOrder.exists({ productId: product._id }),
+  ]);
+
+  if (hasOrders || hasGroups) {
+    product.isAvailable = false;
+    product.moderationStatus = 'removed';
+    await product.save();
+    return res.json({ success: true, message: 'Product archived (referenced by existing orders)', data: { archived: true } });
+  }
+
   if (product.image?.startsWith('/uploads/')) {
     await storageService.deleteByUrl(product.image);
   }
@@ -221,10 +361,14 @@ export async function uploadProductImage(req, res) {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'No image file provided' });
   }
+  assertValidUploadedBuffer(req.file);
 
   if (req.body.productId) {
     const product = await findProductByParam(req.body.productId);
     if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
+    if (Boolean(product.isDemo) !== Boolean(req.user.isDemo)) {
+      return res.status(403).json({ success: false, message: 'Cross-environment modification is forbidden' });
+    }
     const isOwner = product.supplierUserId?.equals(req.user._id) || product.supplierId === req.user._id.toString();
     if (req.user.role !== 'admin' && !isOwner) {
       return res.status(403).json({ success: false, message: 'You do not own this product' });
@@ -245,14 +389,15 @@ export async function listSupplierProfiles(req, res) {
   const filter = {
     role: 'supplier',
     isSuspended: false,
+    verificationStatus: 'verified',
     ...demoFilterForUser(req.user),
   };
   const suppliers = await User.find(filter)
-    .select('name email phone village district state company location supplierDescription minOrderValue deliveryDays rating verificationStatus isDemo')
+    .select('name email phone village district state company businessType location supplierDescription minOrderValue deliveryDays rating verificationStatus isDemo')
     .lean();
 
   const productCounts = await Product.aggregate([
-    { $match: { ...demoFilterForUser(req.user), moderationStatus: { $ne: 'removed' } } },
+    { $match: { ...demoFilterForUser(req.user), moderationStatus: { $ne: 'removed' }, isAvailable: true } },
     { $group: { _id: '$supplierUserId', count: { $sum: 1 } } },
   ]);
   const countMap = new Map(productCounts.filter((c) => c._id).map((c) => [c._id.toString(), c.count]));
@@ -266,6 +411,7 @@ export async function listSupplierProfiles(req, res) {
       contact: s.name,
       email: s.email,
       phone: s.phone,
+      businessType: s.businessType || 'Wholesale Supplier',
       location: s.location || [s.village, s.district, s.state].filter(Boolean).join(', '),
       description: s.supplierDescription || '',
       minOrderValue: s.minOrderValue || 0,
@@ -279,7 +425,9 @@ export async function listSupplierProfiles(req, res) {
 
 export async function listProductReviews(req, res) {
   const product = await findProductByParam(req.params.id);
-  if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
+  if (!product || Boolean(product.isDemo) !== Boolean(req.user?.isDemo)) {
+    return res.status(404).json({ success: false, message: 'Product not found' });
+  }
   const reviews = await Review.find({ productId: product._id }).sort({ createdAt: -1 }).lean();
   res.json({ success: true, message: 'Reviews fetched', data: reviews });
 }

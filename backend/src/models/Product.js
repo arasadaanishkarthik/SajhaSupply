@@ -36,5 +36,7 @@ const productSchema = new mongoose.Schema({
 }, { timestamps: { createdAt: true, updatedAt: true } });
 
 productSchema.index({ name: 'text', description: 'text', category: 'text', supplier: 'text', location: 'text' });
+productSchema.index({ isDemo: 1, moderationStatus: 1, isAvailable: 1, categoryId: 1 });
+productSchema.index({ supplierUserId: 1, isDemo: 1 });
 
 export default mongoose.model('Product', productSchema);

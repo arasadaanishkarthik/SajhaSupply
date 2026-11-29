@@ -9,6 +9,8 @@ const pushTokenSchema = new mongoose.Schema({
 const userSchema = new mongoose.Schema({
   supabaseUserId: { type: String, unique: true, sparse: true, trim: true, index: true },
   authProvider: { type: String, enum: ['supabase', 'legacy', 'local_demo'], default: 'supabase' },
+  username: { type: String, unique: true, sparse: true, lowercase: true, trim: true, index: true },
+  preferredLanguage: { type: String, enum: ['en', 'te', 'hi'], default: 'en' },
   name: { type: String, required: true, trim: true, maxlength: 100 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
   passwordHash: { type: String, required: false, select: false },
@@ -74,5 +76,7 @@ const userSchema = new mongoose.Schema({
   passwordResetTokenHash: { type: String, select: false },
   passwordResetExpiresAt: { type: Date, select: false },
 }, { timestamps: true });
+
+userSchema.index({ role: 1, verificationStatus: 1, isSuspended: 1, isDemo: 1 });
 
 export default mongoose.model('User', userSchema);

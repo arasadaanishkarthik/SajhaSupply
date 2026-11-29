@@ -1,14 +1,21 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sajha_supply/app.dart';
 import 'package:sajha_supply/core/models.dart';
+import 'package:sajha_supply/core/providers/locale_provider.dart';
 import 'package:sajha_supply/features/auth/auth_repository.dart';
 import 'package:sajha_supply/features/auth/auth_screen.dart';
+import 'package:sajha_supply/l10n/app_localizations.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('shows the SajhaSupply splash screen', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: SajhaSupplyApp()));
 
@@ -33,9 +40,14 @@ void main() {
         overrides: [
           authRepositoryProvider.overrideWithValue(_OfflineAuthRepository()),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
       ),
     );
+    await tester.pumpAndSettle();
 
     await tester.enterText(
       find.byType(TextFormField).at(0),
@@ -45,10 +57,13 @@ void main() {
       find.byType(TextFormField).at(1),
       'not-a-real-password',
     );
-    await tester.tap(find.text('Sign in'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('API_BASE_URL'), findsOneWidget);
+    expect(
+      find.textContaining('Unable to reach SajhaSupply server'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -71,7 +86,11 @@ void main() {
           overrides: [
             authRepositoryProvider.overrideWithValue(_FakeDemoAuthRepository()),
           ],
-          child: MaterialApp.router(routerConfig: router),
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -86,6 +105,105 @@ void main() {
       expect(find.text('Shopkeeper Home'), findsOneWidget);
     },
   );
+
+  testWidgets('supports English, Telugu, and Hindi localization switching', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, _) => MaterialApp(
+            locale: ref.watch(localeProvider),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (ctx) => Scaffold(
+                body: Text(AppLocalizations.of(ctx)!.continueWithGoogle),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Continue with Google'), findsOneWidget);
+
+    await container
+        .read(localeProvider.notifier)
+        .setLocale('te', syncBackend: false);
+    await tester.pumpAndSettle();
+    expect(find.text('Google తో కొనసాగండి'), findsOneWidget);
+
+    await container
+        .read(localeProvider.notifier)
+        .setLocale('hi', syncBackend: false);
+    await tester.pumpAndSettle();
+    expect(find.text('Google से जारी रखें'), findsOneWidget);
+  });
+
+  test(
+    'routeForUser enforces onboarding and supplier pending approval gates',
+    () {
+      expect(routeForUser(null), '/login');
+      expect(
+        routeForUser(
+          AppUser(
+            id: 'u1',
+            name: 'New Google User',
+            email: 'google@example.com',
+            role: null,
+            profileCompleted: false,
+          ),
+        ),
+        '/complete-profile',
+      );
+      expect(
+        routeForUser(
+          AppUser(
+            id: 'u2',
+            name: 'Supplier Pending',
+            email: 'sup@example.com',
+            role: 'supplier',
+            profileCompleted: true,
+            accountStatus: 'pending',
+            isVerified: false,
+          ),
+        ),
+        '/pending-verification',
+      );
+      expect(
+        routeForUser(
+          AppUser(
+            id: 'u3',
+            name: 'Verified Supplier',
+            email: 'sup2@example.com',
+            role: 'supplier',
+            profileCompleted: true,
+            accountStatus: 'active',
+            isVerified: true,
+          ),
+        ),
+        '/supplier',
+      );
+      expect(
+        routeForUser(
+          AppUser(
+            id: 'u4',
+            name: 'Active Shopkeeper',
+            email: 'sk@example.com',
+            role: 'shopkeeper',
+            profileCompleted: true,
+            accountStatus: 'active',
+          ),
+        ),
+        '/shopkeeper',
+      );
+    },
+  );
 }
 
 class _OfflineAuthRepository extends AuthRepository {
@@ -95,10 +213,11 @@ class _OfflineAuthRepository extends AuthRepository {
   Future<List<DemoAccount>> getDemoAccounts() async => [];
 
   @override
-  Future<void> submit({
+  Future<AppUser?> submit({
     required String email,
     required String password,
     String? name,
+    String? username,
     String? phone,
     String? village,
     String role = 'shopkeeper',
@@ -106,8 +225,7 @@ class _OfflineAuthRepository extends AuthRepository {
     String? state,
     String? shopName,
     String? company,
-    String? vehicleType,
-    String? vehicleNumber,
+    String? preferredLanguage,
   }) async {
     throw DioException(
       requestOptions: RequestOptions(path: '/auth/sync-profile'),
@@ -124,11 +242,9 @@ class _FakeDemoAuthRepository extends AuthRepository {
     DemoAccount.fromJson({
       'role': 'shopkeeper',
       'label': 'Supabase Shopkeeper Demo',
-      'shortLabel': 'Shopkeeper',
       'email': 'shopkeeper@sajhasupply.demo',
       'name': 'Ramesh Kumar Yadav',
       'icon': '🏪',
-      'description': 'Shopkeeper demo',
     }),
   ];
 
@@ -138,7 +254,10 @@ class _FakeDemoAuthRepository extends AuthRepository {
     name: 'Ramesh Kumar Yadav',
     email: 'ramesh@demo.com',
     role: role,
-    isEmailVerified: true,
+    profileCompleted: true,
+    accountStatus: 'active',
+    emailVerified: true,
+    isVerified: true,
     isDemo: true,
   );
 }

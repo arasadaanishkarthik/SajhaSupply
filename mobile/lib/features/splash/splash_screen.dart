@@ -1,11 +1,13 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app.dart';
 import '../../core/api.dart';
+import '../../core/providers/locale_provider.dart';
 import '../../core/services/supabase_service.dart';
+import '../../core/theme.dart';
 import '../auth/auth_repository.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -22,15 +24,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     _go();
   }
 
-  String _routeForRole(String role) => switch (role) {
-    'supplier' => '/supplier',
-    'delivery' => '/delivery',
-    'admin' => '/admin',
-    _ => '/shopkeeper',
-  };
-
   Future<void> _go() async {
-    await Future.delayed(const Duration(milliseconds: 800));
+    await Future.delayed(const Duration(milliseconds: 650));
     if (!mounted) return;
 
     final repo = ref.read(authRepositoryProvider);
@@ -39,14 +34,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       final cached = await repo.cachedUser();
       if (cached != null && mounted) {
         ref.read(currentUserProvider.notifier).state = cached;
-        context.go(_routeForRole(cached.role));
+        context.go(routeForUser(cached));
         return;
       }
     }
 
     final session = SupabaseService.currentSession;
     final storedToken = await tokenStorage.read(key: 'auth_token');
-    if (session == null && storedToken == null) {
+    if (session == null && (storedToken == null || storedToken.isEmpty)) {
       if (mounted) context.go('/login');
       return;
     }
@@ -57,8 +52,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       if (user == null) {
         context.go('/login');
       } else {
+        if (['en', 'te', 'hi'].contains(user.preferredLanguage)) {
+          await ref
+              .read(localeProvider.notifier)
+              .setLocale(user.preferredLanguage, syncBackend: false);
+        }
         ref.read(currentUserProvider.notifier).state = user;
-        context.go(_routeForRole(user.role));
+        if (mounted) context.go(routeForUser(user));
       }
     } on DioException catch (e) {
       if (!mounted) return;
@@ -66,7 +66,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         final cached = await repo.cachedUser();
         if (cached != null && mounted) {
           ref.read(currentUserProvider.notifier).state = cached;
-          context.go(_routeForRole(cached.role));
+          context.go(routeForUser(cached));
           return;
         }
       }
@@ -85,13 +85,20 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 72,
-            height: 72,
+            width: 76,
+            height: 76,
             decoration: BoxDecoration(
-              color: forest,
-              borderRadius: BorderRadius.circular(22),
+              color: SajhaColors.forest,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: SajhaColors.forest.withValues(alpha: 0.25),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                ),
+              ],
             ),
-            child: const Icon(Icons.eco, color: Colors.white, size: 36),
+            child: const Icon(Icons.eco_rounded, color: Colors.white, size: 38),
           ),
           const SizedBox(height: 16),
           const Text.rich(
@@ -103,19 +110,25 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 ),
                 TextSpan(
                   text: 'Supply',
-                  style: TextStyle(color: forest, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: SajhaColors.forest,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ],
             ),
-            style: TextStyle(fontSize: 28),
+            style: TextStyle(fontSize: 28, color: SajhaColors.ink),
           ),
           const SizedBox(height: 6),
           const Text(
             'Collective Buying. Smarter Living.',
-            style: TextStyle(color: Color(0xff64746b)),
+            style: TextStyle(color: SajhaColors.muted),
           ),
           const SizedBox(height: 28),
-          const CircularProgressIndicator(strokeWidth: 2),
+          const CircularProgressIndicator(
+            strokeWidth: 2.5,
+            color: SajhaColors.forest,
+          ),
         ],
       ),
     ),

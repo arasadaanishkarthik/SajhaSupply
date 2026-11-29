@@ -3,11 +3,16 @@ import User from '../models/User.js';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import GroupOrder from '../models/GroupOrder.js';
+import Delivery from '../models/Delivery.js';
 import Dispute from '../models/Dispute.js';
+import AuditLog from '../models/AuditLog.js';
+import VillageHub from '../models/VillageHub.js';
 import PlatformSettings from '../models/PlatformSettings.js';
 import { demoFilterForUser } from '../utils/demoConfig.js';
 import { publicUser } from './authController.js';
 import { toLegacyProduct } from './productController.js';
+import { createNotification } from '../services/notificationService.js';
+import { recordAudit } from '../services/auditService.js';
 
 export async function getAdminOverview(req, res) {
   const filter = demoFilterForUser(req.user);
@@ -22,6 +27,7 @@ export async function getAdminOverview(req, res) {
     orders,
     villagesAgg,
     openDisputes,
+    suppliers,
   ] = await Promise.all([
     User.countDocuments(filter),
     User.countDocuments({ ...filter, role: 'shopkeeper' }),
@@ -44,6 +50,11 @@ export async function getAdminOverview(req, res) {
       { $limit: 10 },
     ]),
     Dispute.countDocuments({ ...filter, status: { $in: ['open', 'in_review'] } }),
+    User.find({ ...filter, role: 'supplier' })
+      .select('name email company village district state location supplierDescription rating verificationStatus isDemo')
+      .sort({ createdAt: -1 })
+      .limit(12)
+      .lean(),
   ]);
 
   const completedOrders = orders.filter((o) => o.status === 'delivered').length;
@@ -79,20 +90,113 @@ export async function getAdminOverview(req, res) {
         totalValue: v.totalValue,
       })),
       recentOrders: orders.slice(0, 10).map((o) => ({ ...o, id: o._id.toString() })),
+      suppliers: suppliers.map(publicUser),
+    },
+  });
+}
+
+export async function getAdminReports(req, res) {
+  const filter = { ...demoFilterForUser(req.user) };
+  if (req.query.from || req.query.to) {
+    filter.createdAt = {};
+    if (req.query.from) filter.createdAt.$gte = new Date(req.query.from);
+    if (req.query.to) filter.createdAt.$lte = new Date(req.query.to);
+  }
+
+  const [orders, products, deliveries] = await Promise.all([
+    Order.find(filter).lean(),
+    Product.find({ ...demoFilterForUser(req.user), moderationStatus: { $ne: 'removed' } }).lean(),
+    Delivery.find(filter).lean(),
+  ]);
+
+  const monthMap = new Map();
+  const statusCounts = {};
+  const villageMap = new Map();
+  const supplierRevenue = new Map();
+
+  for (const order of orders) {
+    statusCounts[order.status] = (statusCounts[order.status] || 0) + 1;
+    const dt = new Date(order.createdAt || Date.now());
+    const monthKey = dt.toLocaleString('en-US', { month: 'short', year: '2-digit' });
+    const prevMonth = monthMap.get(monthKey) || { month: monthKey, value: 0, savings: 0, orders: 0 };
+    if (!['rejected', 'cancelled'].includes(order.status)) {
+      prevMonth.value += order.totalAmount || 0;
+      prevMonth.savings += order.totalSavings || 0;
+    }
+    prevMonth.orders += 1;
+    monthMap.set(monthKey, prevMonth);
+
+    const vKey = order.village || 'Hub';
+    const prevV = villageMap.get(vKey) || { name: vKey, totalOrders: 0, totalSavings: 0, totalValue: 0 };
+    prevV.totalOrders += 1;
+    prevV.totalSavings += order.totalSavings || 0;
+    if (!['rejected', 'cancelled'].includes(order.status)) {
+      prevV.totalValue += order.totalAmount || 0;
+    }
+    villageMap.set(vKey, prevV);
+
+    if (order.supplierName && !['rejected', 'cancelled'].includes(order.status)) {
+      const prevSup = supplierRevenue.get(order.supplierName) || { name: order.supplierName, revenue: 0, orders: 0 };
+      prevSup.revenue += order.subtotalAmount || 0;
+      prevSup.orders += 1;
+      supplierRevenue.set(order.supplierName, prevSup);
+    }
+  }
+
+  const categoryMap = new Map();
+  for (const p of products) {
+    const cat = p.category || 'Other';
+    const prev = categoryMap.get(cat) || { category: cat, count: 0, stock: 0 };
+    prev.count += 1;
+    prev.stock += p.availableStock || 0;
+    categoryMap.set(cat, prev);
+  }
+
+  const deliveredCount = deliveries.filter((d) => d.status === 'delivered').length;
+
+  res.json({
+    success: true,
+    message: 'Admin analytics & reports fetched',
+    data: {
+      monthlyActivity: [...monthMap.values()],
+      statusBreakdown: statusCounts,
+      villageMetrics: [...villageMap.values()].sort((a, b) => b.totalValue - a.totalValue),
+      categoryBreakdown: [...categoryMap.values()],
+      supplierPerformance: [...supplierRevenue.values()].sort((a, b) => b.revenue - a.revenue),
+      deliveryStats: {
+        total: deliveries.length,
+        delivered: deliveredCount,
+        completionRate: deliveries.length ? Math.round((deliveredCount / deliveries.length) * 100) : 0,
+      },
     },
   });
 }
 
 export async function listUsers(req, res) {
-  const { role, search } = req.query;
+  const { role, search, page, limit } = req.query;
   const query = { ...demoFilterForUser(req.user) };
   if (role && role !== 'all') query.role = role;
   if (search) {
     const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    query.$or = [{ name: regex }, { email: regex }, { village: regex }, { company: regex }];
+    query.$or = [{ name: regex }, { email: regex }, { username: regex }, { village: regex }, { company: regex }];
   }
-  const users = await User.find(query).sort({ createdAt: -1 }).lean();
-  res.json({ success: true, message: 'Users fetched', data: users.map(publicUser) });
+
+  const hasPaging = page !== undefined || limit !== undefined;
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const parsedLimit = hasPaging ? Math.min(100, Math.max(1, Number(limit) || 20)) : 200;
+  const skip = hasPaging ? (parsedPage - 1) * parsedLimit : 0;
+
+  const [users, total] = await Promise.all([
+    User.find(query).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+    User.countDocuments(query),
+  ]);
+
+  res.json({
+    success: true,
+    message: 'Users fetched',
+    data: users.map(publicUser),
+    meta: { page: parsedPage, limit: parsedLimit, total, totalPages: Math.max(1, Math.ceil(total / parsedLimit)) },
+  });
 }
 
 export async function verifyPartnerUser(req, res) {
@@ -101,6 +205,9 @@ export async function verifyPartnerUser(req, res) {
   }
   const target = await User.findOne({ _id: req.params.id, ...demoFilterForUser(req.user) });
   if (!target) return res.status(404).json({ success: false, message: 'User not found' });
+  if (!['supplier', 'delivery'].includes(target.role)) {
+    return res.status(400).json({ success: false, message: 'Only supplier and delivery partner accounts undergo partner KYC verification' });
+  }
 
   target.verificationStatus = req.body.verificationStatus;
   if (!target.isSuspended) {
@@ -111,6 +218,34 @@ export async function verifyPartnerUser(req, res) {
       : 'pending';
   }
   await target.save();
+
+  await createNotification({
+    userId: target._id,
+    type: 'verification_update',
+    title:
+      target.verificationStatus === 'verified'
+        ? 'Partner account approved!'
+        : `Account verification status: ${target.verificationStatus}`,
+    message:
+      target.verificationStatus === 'verified'
+        ? 'Your SajhaSupply partner account has been verified by an administrator.'
+        : 'Your partner account verification status was updated by an administrator.',
+    metadata: {
+      entityType: 'user',
+      entityId: target._id.toString(),
+      link: target.role === 'supplier' ? '/dashboard/supplier/overview' : '/dashboard/delivery/overview',
+    },
+    isDemo: target.isDemo,
+  });
+
+  await recordAudit({
+    actor: req.user,
+    action: 'USER_VERIFIED',
+    targetType: 'user',
+    targetId: target._id,
+    details: { role: target.role, verificationStatus: target.verificationStatus },
+  });
+
   res.json({ success: true, message: `User verification set to ${target.verificationStatus}`, data: publicUser(target) });
 }
 
@@ -132,12 +267,40 @@ export async function suspendUser(req, res) {
   if (target.isSuspended) target.tokenVersion = (target.tokenVersion ?? 0) + 1;
   await target.save();
 
+  await recordAudit({
+    actor: req.user,
+    action: target.isSuspended ? 'USER_SUSPENDED' : 'USER_REACTIVATED',
+    targetType: 'user',
+    targetId: target._id,
+    details: { reason: target.suspensionReason },
+  });
+
   res.json({ success: true, message: target.isSuspended ? 'Account suspended' : 'Account reactivated', data: publicUser(target) });
 }
 
 export async function listAdminProducts(req, res) {
-  const products = await Product.find(demoFilterForUser(req.user)).sort({ createdAt: -1 }).lean();
-  res.json({ success: true, message: 'Products fetched', data: products.map(toLegacyProduct) });
+  const { lowStock, moderationStatus, supplierId, page, limit } = req.query;
+  const query = { ...demoFilterForUser(req.user) };
+  if (moderationStatus && moderationStatus !== 'all') query.moderationStatus = moderationStatus;
+  if (supplierId) query.supplierId = supplierId;
+  if (lowStock === 'true') query.$expr = { $lte: ['$availableStock', '$lowStockThreshold'] };
+
+  const hasPaging = page !== undefined || limit !== undefined;
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const parsedLimit = hasPaging ? Math.min(100, Math.max(1, Number(limit) || 20)) : 200;
+  const skip = hasPaging ? (parsedPage - 1) * parsedLimit : 0;
+
+  const [products, total] = await Promise.all([
+    Product.find(query).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+    Product.countDocuments(query),
+  ]);
+
+  res.json({
+    success: true,
+    message: 'Products fetched',
+    data: products.map(toLegacyProduct),
+    meta: { page: parsedPage, limit: parsedLimit, total, totalPages: Math.max(1, Math.ceil(total / parsedLimit)) },
+  });
 }
 
 export async function moderateProduct(req, res) {
@@ -149,22 +312,81 @@ export async function moderateProduct(req, res) {
 
   product.moderationStatus = req.body.moderationStatus;
   if (req.body.moderationStatus === 'removed') product.isAvailable = false;
+  else if (req.body.moderationStatus === 'active') product.isAvailable = true;
   await product.save();
+
+  if (product.supplierUserId) {
+    await createNotification({
+      userId: product.supplierUserId,
+      type: 'system',
+      title: `Product ${product.moderationStatus}: ${product.name}`,
+      message: `Admin updated moderation status of "${product.name}" to ${product.moderationStatus}.`,
+      metadata: { entityType: 'product', entityId: product._id.toString(), link: '/dashboard/supplier/inventory' },
+      isDemo: product.isDemo,
+    });
+  }
+
+  await recordAudit({
+    actor: req.user,
+    action: 'PRODUCT_MODERATED',
+    targetType: 'product',
+    targetId: product._id,
+    details: { moderationStatus: product.moderationStatus },
+  });
+
   res.json({ success: true, message: 'Product moderation updated', data: toLegacyProduct(product) });
 }
 
 export async function listAdminOrders(req, res) {
-  const orders = await Order.find(demoFilterForUser(req.user)).sort({ createdAt: -1 }).lean();
-  res.json({ success: true, message: 'Orders fetched', data: orders.map((o) => ({ ...o, id: o._id.toString() })) });
+  const { page, limit } = req.query;
+  const query = demoFilterForUser(req.user);
+  const hasPaging = page !== undefined || limit !== undefined;
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const parsedLimit = hasPaging ? Math.min(100, Math.max(1, Number(limit) || 20)) : 200;
+  const skip = hasPaging ? (parsedPage - 1) * parsedLimit : 0;
+
+  const [orders, total] = await Promise.all([
+    Order.find(query).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+    Order.countDocuments(query),
+  ]);
+  res.json({
+    success: true,
+    message: 'Orders fetched',
+    data: orders.map((o) => ({ ...o, id: o._id.toString() })),
+    meta: { page: parsedPage, limit: parsedLimit, total, totalPages: Math.max(1, Math.ceil(total / parsedLimit)) },
+  });
 }
 
 export async function listAdminGroupOrders(req, res) {
-  const groups = await GroupOrder.find(demoFilterForUser(req.user)).sort({ createdAt: -1 }).lean();
-  res.json({ success: true, message: 'Group orders fetched', data: groups.map((g) => ({ ...g, id: g._id.toString() })) });
+  const { page, limit } = req.query;
+  const query = demoFilterForUser(req.user);
+  const hasPaging = page !== undefined || limit !== undefined;
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const parsedLimit = hasPaging ? Math.min(100, Math.max(1, Number(limit) || 20)) : 200;
+  const skip = hasPaging ? (parsedPage - 1) * parsedLimit : 0;
+
+  const [groups, total] = await Promise.all([
+    GroupOrder.find(query).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+    GroupOrder.countDocuments(query),
+  ]);
+  res.json({
+    success: true,
+    message: 'Group orders fetched',
+    data: groups.map((g) => ({ ...g, id: g._id.toString() })),
+    meta: { page: parsedPage, limit: parsedLimit, total, totalPages: Math.max(1, Math.ceil(total / parsedLimit)) },
+  });
+}
+
+export async function listAdminDeliveries(req, res) {
+  const query = demoFilterForUser(req.user);
+  const deliveries = await Delivery.find(query).sort({ createdAt: -1 }).limit(200).lean();
+  res.json({ success: true, message: 'Deliveries fetched', data: deliveries.map((d) => ({ ...d, id: d._id.toString() })) });
 }
 
 export async function listDisputes(req, res) {
-  const disputes = await Dispute.find(demoFilterForUser(req.user)).sort({ createdAt: -1 }).lean();
+  const query = { ...demoFilterForUser(req.user) };
+  if (req.query.status && req.query.status !== 'all') query.status = req.query.status;
+  const disputes = await Dispute.find(query).sort({ createdAt: -1 }).lean();
   res.json({ success: true, message: 'Disputes fetched', data: disputes.map((d) => ({ ...d, id: d._id.toString() })) });
 }
 
@@ -181,7 +403,102 @@ export async function resolveDispute(req, res) {
   dispute.resolvedAt = new Date();
   await dispute.save();
 
+  await createNotification({
+    userId: dispute.userId,
+    type: 'dispute_resolved',
+    title: `Dispute ${dispute.status}: ${dispute.subject}`,
+    message: dispute.resolutionNote || `Your dispute status was updated to ${dispute.status}.`,
+    metadata: { entityType: 'dispute', entityId: dispute._id.toString(), link: '/dashboard/shopkeeper/payments' },
+    isDemo: dispute.isDemo,
+  });
+
+  await recordAudit({
+    actor: req.user,
+    action: 'DISPUTE_UPDATED',
+    targetType: 'dispute',
+    targetId: dispute._id,
+    details: { status: dispute.status, resolutionNote: dispute.resolutionNote },
+  });
+
   res.json({ success: true, message: 'Dispute updated', data: { ...dispute.toObject(), id: dispute._id.toString() } });
+}
+
+export async function listAdminVillages(req, res) {
+  const filter = demoFilterForUser(req.user);
+  const [hubs, orderStats] = await Promise.all([
+    VillageHub.find(filter).sort({ createdAt: -1 }).lean(),
+    Order.aggregate([
+      { $match: filter },
+      {
+        $group: {
+          _id: { $ifNull: ['$village', 'Hub'] },
+          totalOrders: { $sum: 1 },
+          totalSavings: { $sum: '$totalSavings' },
+          totalValue: { $sum: '$totalAmount' },
+        },
+      },
+    ]),
+  ]);
+
+  const statsMap = new Map(orderStats.map((s) => [String(s._id || '').toLowerCase(), s]));
+  const combined = hubs.map((h) => {
+    const stat = statsMap.get(h.name.toLowerCase());
+    return {
+      ...h,
+      id: h._id.toString(),
+      totalOrders: stat?.totalOrders || 0,
+      totalSavings: stat?.totalSavings || 0,
+      totalValue: stat?.totalValue || 0,
+    };
+  });
+
+  res.json({ success: true, message: 'Village hubs fetched', data: combined });
+}
+
+export async function createAdminVillage(req, res) {
+  const { name, district, state, pinCode = '', collectionCenterAddress = '', activeShopkeepers = 0 } = req.body;
+  const hub = await VillageHub.create({
+    name,
+    district,
+    state,
+    pinCode,
+    collectionCenterAddress,
+    activeShopkeepers: Number(activeShopkeepers) || 0,
+    createdBy: req.user._id,
+    isDemo: Boolean(req.user.isDemo),
+  });
+
+  await recordAudit({
+    actor: req.user,
+    action: 'VILLAGE_HUB_CREATED',
+    targetType: 'village_hub',
+    targetId: hub._id,
+    details: { name: hub.name, district: hub.district, state: hub.state },
+  });
+
+  res.status(201).json({ success: true, message: 'Village hub registered', data: { ...hub.toObject(), id: hub._id.toString() } });
+}
+
+export async function listAuditLogs(req, res) {
+  const { action, page = 1, limit = 50 } = req.query;
+  const query = { ...demoFilterForUser(req.user) };
+  if (action && action !== 'all') query.action = action;
+
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const parsedLimit = Math.min(100, Math.max(1, Number(limit) || 50));
+  const skip = (parsedPage - 1) * parsedLimit;
+
+  const [logs, total] = await Promise.all([
+    AuditLog.find(query).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+    AuditLog.countDocuments(query),
+  ]);
+
+  res.json({
+    success: true,
+    message: 'Audit logs fetched',
+    data: logs.map((l) => ({ ...l, id: l._id.toString() })),
+    meta: { page: parsedPage, limit: parsedLimit, total, totalPages: Math.max(1, Math.ceil(total / parsedLimit)) },
+  });
 }
 
 export async function getSettings(req, res) {
@@ -203,5 +520,14 @@ export async function updateSettings(req, res) {
     { $set: update },
     { upsert: true, new: true },
   );
+
+  await recordAudit({
+    actor: req.user,
+    action: 'SETTINGS_UPDATED',
+    targetType: 'settings',
+    targetId: 'global',
+    details: update,
+  });
+
   res.json({ success: true, message: 'Platform settings updated', data: settings });
 }

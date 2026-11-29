@@ -1,29 +1,32 @@
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import {
   Menu, X, ShoppingCart, Leaf,
-  Home, Compass, Sparkles, ShoppingBag, Info, Mail
+  Home, Compass, Sparkles, ShoppingBag, Info, Mail,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { getPostAuthRoute, useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { LiquidNavbar } from '@/components/ui/liquid-glass-navbar';
-
-const navLinks = [
-  { label: 'Home', to: '/', fx: 'glow' },
-  { label: 'How It Works', to: '/how-it-works', fx: 'spin' },
-  { label: 'Features', to: '/features', fx: 'pop' },
-  { label: 'Explore Products', to: '/explore', fx: 'drop' },
-  { label: 'About', to: '/about', fx: 'wave' },
-  { label: 'Contact', to: '/contact', fx: 'plane' },
-];
+import LanguageSelector from '../common/LanguageSelector';
 
 export default function PublicNavbar() {
+  const { t } = useTranslation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { currentUser, logout } = useAuth();
   const { totalItems } = useCart();
   const navigate = useNavigate();
   const location = useLocation();
+
+  const navLinks = useMemo(() => [
+    { label: t('nav.home'), to: '/', fx: 'glow' },
+    { label: t('nav.howItWorks'), to: '/how-it-works', fx: 'spin' },
+    { label: t('nav.features'), to: '/features', fx: 'pop' },
+    { label: t('nav.exploreProducts'), to: '/explore', fx: 'drop' },
+    { label: t('nav.about'), to: '/about', fx: 'wave' },
+    { label: t('nav.contact'), to: '/contact', fx: 'plane' },
+  ], [t]);
 
   const liquidItems = useMemo(() => {
     const icons = [
@@ -39,26 +42,19 @@ export default function PublicNavbar() {
       icon: icons[index],
       fx: link.fx,
     }));
-  }, []);
+  }, [navLinks]);
 
   const matchedIndex = navLinks.findIndex((link) => link.to === location.pathname);
   const activeIndex = matchedIndex === -1 ? 0 : matchedIndex;
 
   const handleDashboard = () => {
-    const paths = {
-      shopkeeper: '/dashboard/shopkeeper/overview',
-      supplier: '/dashboard/supplier/overview',
-      delivery: '/dashboard/delivery/overview',
-      admin: '/dashboard/admin/overview'
-    };
-    navigate(paths[currentUser.role] || '/');
+    navigate(getPostAuthRoute(currentUser));
   };
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 glass-nav">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          {/* Logo */}
           <Link to="/" className="flex items-center gap-2.5 group">
             <div className="w-9 h-9 bg-forest-600 rounded-xl flex items-center justify-center shadow-md shadow-forest-600/20 group-hover:bg-forest-700 transition-all duration-300 group-hover:scale-105">
               <Leaf className="w-5 h-5 text-white" />
@@ -73,7 +69,6 @@ export default function PublicNavbar() {
             </div>
           </Link>
 
-          {/* Desktop Nav Links - Liquid Glass Waterline */}
           <div className="hidden lg:flex items-center justify-center">
             <LiquidNavbar
               tone="light"
@@ -88,12 +83,13 @@ export default function PublicNavbar() {
             />
           </div>
 
-          {/* Right Actions */}
-          <div className="hidden lg:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-2.5">
+            <LanguageSelector compact />
+
             <Link
               to="/explore"
               className="relative p-2 rounded-xl text-[#64746B] hover:text-forest-700 hover:bg-white/60 transition-colors"
-              title="View Cart"
+              title={t('nav.cart')}
             >
               <ShoppingCart className="w-5 h-5" />
               {totalItems > 0 && (
@@ -106,35 +102,36 @@ export default function PublicNavbar() {
             {currentUser ? (
               <div className="flex items-center gap-2">
                 <button onClick={handleDashboard} className="btn-primary text-xs py-2 px-4">
-                  My Dashboard
+                  {t('nav.myDashboard')}
                 </button>
                 <button onClick={logout} className="btn-ghost text-xs py-2 px-3">
-                  Logout
+                  {t('common.signOut')}
                 </button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
                 <Link to="/login" className="btn-ghost text-xs py-2 px-3.5 font-semibold text-[#17251F]">
-                  Login
+                  {t('common.login')}
                 </Link>
                 <Link to="/register" className="btn-primary text-xs py-2 px-4">
-                  Get Started
+                  {t('nav.getStarted')}
                 </Link>
               </div>
             )}
           </div>
 
-          {/* Mobile Menu Button */}
-          <button
-            className="lg:hidden p-2 rounded-xl text-[#17251F] hover:bg-white/60 transition-colors"
-            onClick={() => setMobileOpen(v => !v)}
-          >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          <div className="lg:hidden flex items-center gap-2">
+            <LanguageSelector compact />
+            <button
+              className="p-2 rounded-xl text-[#17251F] hover:bg-white/60 transition-colors"
+              onClick={() => setMobileOpen(v => !v)}
+            >
+              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Mobile Drawer */}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
@@ -157,19 +154,19 @@ export default function PublicNavbar() {
               {currentUser ? (
                 <>
                   <button onClick={() => { handleDashboard(); setMobileOpen(false); }} className="btn-primary text-xs flex-1 py-2.5">
-                    My Dashboard
+                    {t('nav.myDashboard')}
                   </button>
                   <button onClick={() => { logout(); setMobileOpen(false); }} className="btn-secondary text-xs flex-1 py-2.5">
-                    Logout
+                    {t('common.signOut')}
                   </button>
                 </>
               ) : (
                 <>
                   <Link to="/login" className="btn-secondary text-xs flex-1 text-center py-2.5" onClick={() => setMobileOpen(false)}>
-                    Login
+                    {t('common.login')}
                   </Link>
                   <Link to="/register" className="btn-primary text-xs flex-1 text-center py-2.5" onClick={() => setMobileOpen(false)}>
-                    Get Started
+                    {t('nav.getStarted')}
                   </Link>
                 </>
               )}

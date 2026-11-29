@@ -1,13 +1,20 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
 
-import '../../app.dart';
 import '../../core/api.dart';
 import '../../core/platform_repository.dart';
+import '../../core/theme.dart';
+import '../../core/widgets.dart';
+import '../../l10n/app_localizations.dart';
+import '../auth/auth_repository.dart';
 import '../products/product_repository.dart';
 
 final groupOrdersProvider = FutureProvider<List<Map<String, dynamic>>>(
-  (ref) => ref.read(platformRepositoryProvider).listGroupOrders(),
+  (ref) => ref.read(platformRepositoryProvider).fetchGroupOrders(),
+);
+
+final supplierGroupOrdersProvider = FutureProvider<List<Map<String, dynamic>>>(
+  (ref) => ref.read(platformRepositoryProvider).fetchGroupOrders(mine: true),
 );
 
 class GroupOrdersScreen extends ConsumerStatefulWidget {
@@ -19,113 +26,93 @@ class GroupOrdersScreen extends ConsumerStatefulWidget {
 }
 
 class _GroupOrdersScreenState extends ConsumerState<GroupOrdersScreen> {
-  Future<void> _showJoinDialog(Map<String, dynamic> group) async {
-    final qtyCtrl = TextEditingController(text: '20');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Join ${group['productName']}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Collective price: ₹${group['effectiveBulkPrice'] ?? group['bulkPrice']} '
-              '(vs ₹${group['unitPrice']} retail)',
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: qtyCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Contribution quantity',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Join Pool'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-    if (qty < 1) return;
-    try {
-      await ref
-          .read(platformRepositoryProvider)
-          .joinGroupOrder(group['id'].toString(), qty);
-      ref.invalidate(groupOrdersProvider);
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Joined with $qty units')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(apiMessage(e))));
-      }
-    }
-  }
+  String _statusFilter = 'all';
 
-  Future<void> _showCreateDialog() async {
+  Future<void> _showCreatePoolDialog() async {
     final products = await ref.read(productRepositoryProvider).list();
-    if (!mounted || products.isEmpty) return;
+    if (!mounted) return;
+    if (products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No products available to pool yet.')),
+      );
+      return;
+    }
 
-    String selectedId = products.first.id;
-    final titleCtrl = TextEditingController();
-    final targetCtrl = TextEditingController(text: '100');
-    final initialCtrl = TextEditingController(text: '20');
+    var selectedProduct = products.first;
+    final targetCtrl = TextEditingController(
+      text: '${selectedProduct.moq > 10 ? selectedProduct.moq * 2 : 50}',
+    );
+    final initialCtrl = TextEditingController(text: '10');
+    final user = ref.read(currentUserProvider);
+    final villageCtrl = TextEditingController(
+      text: (user?.village.isNotEmpty ?? false) ? user!.village : 'Rampur',
+    );
+    int hours = 48;
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('Create Collective Pool'),
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(AppLocalizations.of(context)!.createGroupPool),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: selectedId,
+                  initialValue: selectedProduct.id,
                   isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Product'),
                   items: products
                       .map(
                         (p) => DropdownMenuItem(
                           value: p.id,
-                          child: Text(p.name, overflow: TextOverflow.ellipsis),
+                          child: Text(
+                            '${p.name} (₹${p.wholesalePrice.toStringAsFixed(0)})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedId = v);
+                  onChanged: (id) {
+                    final found = products.firstWhere((e) => e.id == id);
+                    setLocal(() => selectedProduct = found);
                   },
-                  decoration: const InputDecoration(labelText: 'Product'),
                 ),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'Pool title'),
-                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: targetCtrl,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'Target quantity',
+                    labelText: 'Target Collective Quantity',
                   ),
                 ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: initialCtrl,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'Your initial contribution',
+                    labelText: 'Your Initial Contribution',
                   ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: villageCtrl,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context)!.villageOrCity,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: hours,
+                  decoration: const InputDecoration(labelText: 'Pool Duration'),
+                  items: const [
+                    DropdownMenuItem(value: 24, child: Text('24 Hours')),
+                    DropdownMenuItem(value: 48, child: Text('48 Hours')),
+                    DropdownMenuItem(value: 72, child: Text('72 Hours')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => hours = v);
+                  },
                 ),
               ],
             ),
@@ -133,245 +120,398 @@ class _GroupOrdersScreenState extends ConsumerState<GroupOrdersScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
+              child: Text(AppLocalizations.of(context)!.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Create'),
+              child: Text(AppLocalizations.of(context)!.createGroupPool),
             ),
           ],
         ),
       ),
     );
-    if (ok != true) return;
-    try {
-      await ref
-          .read(platformRepositoryProvider)
-          .createGroupOrder(
-            productId: selectedId,
-            title: titleCtrl.text.trim(),
-            targetQty: int.tryParse(targetCtrl.text.trim()) ?? 100,
-            initialQty: int.tryParse(initialCtrl.text.trim()) ?? 20,
-            deadline: DateTime.now().add(const Duration(days: 7)),
+
+    if (ok == true) {
+      try {
+        await ref
+            .read(platformRepositoryProvider)
+            .createGroupOrder(
+              productId: selectedProduct.id,
+              targetQuantity: int.tryParse(targetCtrl.text.trim()) ?? 50,
+              initialQuantity: int.tryParse(initialCtrl.text.trim()) ?? 10,
+              village: villageCtrl.text.trim(),
+              expiresInHours: hours,
+            );
+        ref.invalidate(groupOrdersProvider);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Collective group pool created!')),
           );
-      ref.invalidate(groupOrdersProvider);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Collective pool created')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(apiMessage(e))));
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(apiMessage(e))));
+        }
       }
     }
+    targetCtrl.dispose();
+    initialCtrl.dispose();
+    villageCtrl.dispose();
+  }
+
+  Future<void> _showJoinDialog(Map<String, dynamic> group) async {
+    final qtyCtrl = TextEditingController(text: '10');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          '${AppLocalizations.of(context)!.joinPool}: ${group['productName']}',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Bulk ₹${group['effectiveBulkPrice'] ?? group['bulkPrice']} vs Retail ₹${group['unitPrice']}',
+              style: const TextStyle(
+                color: SajhaColors.forest,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: qtyCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Quantity to contribute',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(AppLocalizations.of(context)!.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(AppLocalizations.of(context)!.joinPool),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+      if (qty > 0) {
+        try {
+          await ref
+              .read(platformRepositoryProvider)
+              .joinGroupOrder(group['_id'].toString(), qty);
+          ref.invalidate(groupOrdersProvider);
+          ref.invalidate(supplierGroupOrdersProvider);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Joined collective pool!')),
+            );
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(apiMessage(e))));
+          }
+        }
+      }
+    }
+    qtyCtrl.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        widget.supplierMode ? 'Collective Bulk Requests' : 'Collective Groups',
-      ),
-      actions: [
-        IconButton(
-          onPressed: () => ref.invalidate(groupOrdersProvider),
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-    floatingActionButton: widget.supplierMode
-        ? null
-        : FloatingActionButton.extended(
-            onPressed: _showCreateDialog,
-            icon: const Icon(Icons.add),
-            label: const Text('New Pool'),
-          ),
-    body: ref
-        .watch(groupOrdersProvider)
-        .when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(apiMessage(e), textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: () => ref.invalidate(groupOrdersProvider),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          data: (groups) {
-            if (groups.isEmpty) {
-              return const Center(
-                child: Text('No collective group orders found.'),
-              );
-            }
-            return ListView.separated(
-              padding: const EdgeInsets.all(14),
-              itemCount: groups.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, i) {
-                final g = groups[i];
-                final current = (g['currentQty'] ?? 0) as num;
-                final target = (g['targetQty'] ?? 1) as num;
-                final pct = (current / (target > 0 ? target : 1)).clamp(0, 1);
-                final status = (g['status'] ?? 'active').toString();
-                final myQty = (g['myContribution'] ?? 0) as num;
-                final open = status == 'active' || status == 'target_achieved';
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final user = ref.watch(currentUserProvider);
+    final provider = widget.supplierMode
+        ? supplierGroupOrdersProvider
+        : groupOrdersProvider;
 
-                return Card(
-                  color: Colors.white,
-                  elevation: 0,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${g['productName']}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ),
-                            Chip(label: Text(status.replaceAll('_', ' '))),
-                          ],
-                        ),
-                        Text(
-                          '${g['village'] ?? 'Hub'} · ${g['supplierName'] ?? ''}',
-                          style: const TextStyle(
-                            color: Color(0xff64746b),
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        LinearProgressIndicator(
-                          value: pct.toDouble(),
-                          color: forest,
-                          backgroundColor: const Color(0xffe8f2ea),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '$current / $target units · ₹${g['effectiveBulkPrice'] ?? g['bulkPrice']} bulk '
-                          '(Save ₹${g['savingsPerUnit'] ?? 0}/unit)',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        if (myQty > 0)
-                          Text(
-                            'Your contribution: $myQty units · Savings: ₹${g['personalSavings'] ?? 0}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: forest,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        const SizedBox(height: 10),
-                        if (!widget.supplierMode && open)
-                          Row(
-                            children: [
-                              FilledButton(
-                                onPressed: () => _showJoinDialog(g),
-                                child: Text(
-                                  myQty > 0 ? 'Add More' : 'Join Pool',
-                                ),
-                              ),
-                              if (status == 'active' && myQty > 0) ...[
-                                const SizedBox(width: 8),
-                                OutlinedButton(
-                                  onPressed: () async {
-                                    try {
-                                      await ref
-                                          .read(platformRepositoryProvider)
-                                          .withdrawGroupOrder(
-                                            g['id'].toString(),
-                                          );
-                                      ref.invalidate(groupOrdersProvider);
-                                    } catch (e) {
-                                      if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(
-                                                content: Text(apiMessage(e)),
-                                              ),
-                                            );
-                                      }
-                                    }
-                                  },
-                                  child: const Text('Withdraw'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        if (widget.supplierMode && open)
-                          Row(
-                            children: [
-                              FilledButton(
-                                onPressed: () async {
-                                  try {
-                                    await ref
-                                        .read(platformRepositoryProvider)
-                                        .supplierGroupAction(
-                                          g['id'].toString(),
-                                          'accept',
-                                        );
-                                    ref.invalidate(groupOrdersProvider);
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(content: Text(apiMessage(e))),
-                                      );
-                                    }
-                                  }
-                                },
-                                child: const Text('Accept & Lock'),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                onPressed: () async {
-                                  try {
-                                    await ref
-                                        .read(platformRepositoryProvider)
-                                        .supplierGroupAction(
-                                          g['id'].toString(),
-                                          'reject',
-                                        );
-                                    ref.invalidate(groupOrdersProvider);
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(content: Text(apiMessage(e))),
-                                      );
-                                    }
-                                  }
-                                },
-                                child: const Text('Decline'),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.supplierMode ? l10n.navBulkRequests : l10n.collectiveGroups,
         ),
-  );
+      ),
+      floatingActionButton: widget.supplierMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _showCreatePoolDialog,
+              icon: const Icon(Icons.add_rounded),
+              label: Text(l10n.createGroupPool),
+            ),
+      body: ref
+          .watch(provider)
+          .when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => ErrorView(
+              message: apiMessage(e),
+              onRetry: () => ref.invalidate(provider),
+            ),
+            data: (groups) {
+              final filtered = _statusFilter == 'all'
+                  ? groups
+                  : groups.where((g) => g['status'] == _statusFilter).toList();
+              return RefreshIndicator(
+                onRefresh: () async => ref.invalidate(provider),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 48,
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        scrollDirection: Axis.horizontal,
+                        children:
+                            [
+                                  'all',
+                                  'open',
+                                  'target_achieved',
+                                  'confirmed',
+                                  'delivered',
+                                ]
+                                .map(
+                                  (s) => Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      label: Text(
+                                        s == 'all'
+                                            ? l10n.all
+                                            : s
+                                                  .replaceAll('_', ' ')
+                                                  .toUpperCase(),
+                                      ),
+                                      selected: _statusFilter == s,
+                                      onSelected: (_) =>
+                                          setState(() => _statusFilter = s),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                      ),
+                    ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? EmptyView(
+                              icon: Icons.groups_outlined,
+                              title: l10n.noData,
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(14, 6, 14, 88),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, i) {
+                                final g = filtered[i];
+                                final current =
+                                    (g['currentQuantity'] as num?)?.toInt() ??
+                                    0;
+                                final target =
+                                    (g['targetQuantity'] as num?)?.toInt() ?? 1;
+                                final progress = (current / target).clamp(
+                                  0.0,
+                                  1.0,
+                                );
+                                final status = (g['status'] ?? 'open')
+                                    .toString();
+                                final participants =
+                                    (g['participants'] as List? ?? const []);
+                                final isJoined = participants.any(
+                                  (p) =>
+                                      p is Map &&
+                                      p['shopkeeperId']?.toString() == user?.id,
+                                );
+                                final isCreator =
+                                    g['createdBy']?.toString() == user?.id;
+
+                                return Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                (g['productName'] ?? 'Product')
+                                                    .toString(),
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 16,
+                                                ),
+                                              ),
+                                            ),
+                                            StatusBadge(status: status),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${g['village'] ?? ''} · ${participants.length} participants',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: SajhaColors.muted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          '₹${g['effectiveBulkPrice'] ?? g['bulkPrice']} bulk (Retail ₹${g['unitPrice']})',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: SajhaColors.forest,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          child: LinearProgressIndicator(
+                                            value: progress,
+                                            minHeight: 8,
+                                            backgroundColor:
+                                                SajhaColors.softMint,
+                                            color: SajhaColors.forest,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            Text(
+                                              '${l10n.pooledLabel}: $current / ${l10n.targetLabel}: $target',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const Spacer(),
+                                            Text(
+                                              '${(progress * 100).round()}%',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                color: SajhaColors.forest,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 6,
+                                          children: [
+                                            if (!widget.supplierMode &&
+                                                (status == 'open' ||
+                                                    status ==
+                                                        'target_achieved'))
+                                              FilledButton.tonal(
+                                                onPressed: () =>
+                                                    _showJoinDialog(g),
+                                                child: Text(l10n.joinPool),
+                                              ),
+                                            if (!widget.supplierMode &&
+                                                isJoined &&
+                                                status == 'open')
+                                              OutlinedButton(
+                                                onPressed: () async {
+                                                  await ref
+                                                      .read(
+                                                        platformRepositoryProvider,
+                                                      )
+                                                      .leaveGroupOrder(
+                                                        g['_id'].toString(),
+                                                      );
+                                                  ref.invalidate(provider);
+                                                },
+                                                child: Text(l10n.withdrawPool),
+                                              ),
+                                            if (!widget.supplierMode &&
+                                                isCreator &&
+                                                status == 'open')
+                                              OutlinedButton(
+                                                onPressed: () async {
+                                                  final ok =
+                                                      await showConfirmDialog(
+                                                        context,
+                                                        title: l10n.cancelPool,
+                                                        message: 'Cancel this collective pool?',
+                                                      );
+                                                  if (ok == true) {
+                                                    await ref
+                                                        .read(
+                                                          platformRepositoryProvider,
+                                                        )
+                                                        .cancelGroupOrder(
+                                                          g['_id'].toString(),
+                                                        );
+                                                    ref.invalidate(provider);
+                                                  }
+                                                },
+                                                child: Text(l10n.cancelPool),
+                                              ),
+                                            if (widget.supplierMode &&
+                                                status == 'target_achieved')
+                                              FilledButton(
+                                                onPressed: () async {
+                                                  try {
+                                                    await ref
+                                                        .read(
+                                                          platformRepositoryProvider,
+                                                        )
+                                                        .confirmGroupOrder(
+                                                          g['_id'].toString(),
+                                                        );
+                                                    ref.invalidate(provider);
+                                                    if (context.mounted) {
+                                                      ScaffoldMessenger.of(
+                                                        context,
+                                                      ).showSnackBar(
+                                                        const SnackBar(
+                                                          content: Text(
+                                                            'Pool confirmed & delivery dispatched!',
+                                                          ),
+                                                        ),
+                                                      );
+                                                    }
+                                                  } catch (e) {
+                                                    if (context.mounted) {
+                                                      ScaffoldMessenger.of(
+                                                        context,
+                                                      ).showSnackBar(
+                                                        SnackBar(
+                                                          content: Text(
+                                                            apiMessage(e),
+                                                          ),
+                                                        ),
+                                                      );
+                                                    }
+                                                  }
+                                                },
+                                                child: Text(l10n.confirm),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+    );
+  }
 }

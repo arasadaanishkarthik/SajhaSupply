@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide MultipartFile;
 
 import '../../../core/api.dart';
 import '../../../core/models.dart';
@@ -33,9 +33,19 @@ class AuthRepository {
     await tokenStorage.write(key: 'auth_user', value: userMap['name'] ?? '');
     await tokenStorage.write(
       key: 'auth_role',
-      value: userMap['role'] ?? 'shopkeeper',
+      value: (userMap['role'] ?? '').toString(),
     );
     await tokenStorage.write(key: 'auth_profile', value: jsonEncode(userMap));
+  }
+
+  Future<Map<String, dynamic>> checkUsernameAvailability(
+    String username,
+  ) async {
+    final res = await dio.get(
+      '/auth/check-username',
+      queryParameters: {'username': username.trim().toLowerCase()},
+    );
+    return Map<String, dynamic>.from(res.data['data'] ?? const {});
   }
 
   Future<AppUser> syncProfile({
@@ -68,10 +78,57 @@ class AuthRepository {
     return AppUser.fromJson(userMap);
   }
 
-  Future<void> submit({
+  Future<AppUser> loginWithIdentifier(
+    String identifier,
+    String password,
+  ) async {
+    final clean = identifier.trim();
+    final client = SupabaseService.clientOrNull;
+    if (client == null) {
+      throw Exception('Supabase is not initialized.');
+    }
+    await tokenStorage.delete(key: 'local_demo_mode');
+
+    if (clean.contains('@')) {
+      final res = await client.auth.signInWithPassword(
+        email: clean,
+        password: password,
+      );
+      if (res.session == null) {
+        throw const AuthException('Sign-in did not return an active session.');
+      }
+      return syncProfile(accessToken: res.session!.accessToken);
+    }
+
+    final response = await dio.post(
+      '/auth/username-login',
+      data: {'username': clean.toLowerCase(), 'password': password},
+    );
+    final payload = Map<String, dynamic>.from(
+      response.data['data'] ?? const {},
+    );
+    final accessToken = (payload['accessToken'] ?? '').toString();
+    final refreshToken = (payload['refreshToken'] ?? '').toString();
+
+    if (refreshToken.isNotEmpty) {
+      try {
+        await client.auth.setSession(refreshToken);
+      } catch (_) {}
+    }
+
+    if (payload['user'] is Map) {
+      final userMap = Map<String, dynamic>.from(payload['user']);
+      await _persistProfile(userMap, accessToken);
+      return AppUser.fromJson(userMap);
+    }
+    return syncProfile(accessToken: accessToken);
+  }
+
+  Future<AppUser?> submit({
     required String email,
     required String password,
     String? name,
+    String? username,
     String? phone,
     String? village,
     String role = 'shopkeeper',
@@ -79,80 +136,71 @@ class AuthRepository {
     String? state,
     String? shopName,
     String? company,
-    String? vehicleType,
-    String? vehicleNumber,
+    String? preferredLanguage,
   }) async {
-    final client = SupabaseService.clientOrNull;
-    if (client == null) {
-      throw Exception('Supabase is not initialized.');
-    }
-    await tokenStorage.delete(key: 'local_demo_mode');
-
     final isRegister = name != null;
-    if (isRegister) {
-      final safeRole = ['shopkeeper', 'supplier', 'delivery'].contains(role)
-          ? role
-          : 'shopkeeper';
-      final onboarding = <String, dynamic>{
-        'name': name,
-        if (phone != null) 'phone': phone,
-        if (village != null) 'village': village,
-        'role': safeRole,
-        if (district != null) 'district': district,
-        if (state != null) 'state': state,
-        if (shopName != null) 'shopName': shopName,
-        if (company != null) 'company': company,
-        if (vehicleType != null) 'vehicleType': vehicleType,
-        if (vehicleNumber != null) 'vehicleNumber': vehicleNumber,
-      };
-      await tokenStorage.write(
-        key: _pendingOnboardingKey,
-        value: jsonEncode(onboarding),
-      );
-
-      final res = await client.auth.signUp(
-        email: email,
-        password: password,
-        emailRedirectTo: SupabaseService.redirectUrl,
-        data: {'full_name': name, 'requested_role': safeRole},
-      );
-      if (res.session != null) {
-        await syncProfile(
-          accessToken: res.session!.accessToken,
-          onboarding: onboarding,
-        );
-      } else {
-        throw const AuthException(
-          'EMAIL_CONFIRMATION_REQUIRED',
-          statusCode: '202',
-        );
-      }
-      return;
+    if (!isRegister) {
+      return loginWithIdentifier(email, password);
     }
 
-    final res = await client.auth.signInWithPassword(
-      email: email,
-      password: password,
-    );
-    if (res.session == null) {
-      throw const AuthException('Sign-in did not return an active session.');
-    }
-    await syncProfile(accessToken: res.session!.accessToken);
-  }
-
-  Future<void> signInWithGoogle({String role = 'shopkeeper'}) async {
     final client = SupabaseService.clientOrNull;
     if (client == null) {
       throw Exception('Supabase is not initialized.');
     }
     await tokenStorage.delete(key: 'local_demo_mode');
-    final safeRole = ['shopkeeper', 'supplier', 'delivery'].contains(role)
-        ? role
-        : 'shopkeeper';
+
+    final safeRole = role == 'supplier' ? 'supplier' : 'shopkeeper';
+    final cleanUsername = username?.trim().toLowerCase();
+    final onboarding = <String, dynamic>{
+      'name': name.trim(),
+      if (cleanUsername != null && cleanUsername.isNotEmpty)
+        'username': cleanUsername,
+      if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+      if (village != null && village.trim().isNotEmpty)
+        'village': village.trim(),
+      'role': safeRole,
+      if (district != null && district.trim().isNotEmpty)
+        'district': district.trim(),
+      if (state != null && state.trim().isNotEmpty) 'state': state.trim(),
+      if (shopName != null && shopName.trim().isNotEmpty)
+        'shopName': shopName.trim(),
+      if (company != null && company.trim().isNotEmpty)
+        'company': company.trim(),
+      if (preferredLanguage != null && preferredLanguage.isNotEmpty)
+        'preferredLanguage': preferredLanguage,
+    };
     await tokenStorage.write(
       key: _pendingOnboardingKey,
-      value: jsonEncode({'role': safeRole}),
+      value: jsonEncode(onboarding),
     );
+
+    final res = await client.auth.signUp(
+      email: email.trim(),
+      password: password,
+      emailRedirectTo: SupabaseService.redirectUrl,
+      data: {
+        'full_name': name.trim(),
+        'requested_role': safeRole,
+        if (cleanUsername != null && cleanUsername.isNotEmpty)
+          'username': cleanUsername,
+      },
+    );
+    if (res.session != null) {
+      return syncProfile(
+        accessToken: res.session!.accessToken,
+        onboarding: onboarding,
+      );
+    }
+    throw const AuthException('EMAIL_CONFIRMATION_REQUIRED', statusCode: '202');
+  }
+
+  Future<void> signInWithGoogle() async {
+    final client = SupabaseService.clientOrNull;
+    if (client == null) {
+      throw Exception('Supabase is not initialized.');
+    }
+    await tokenStorage.delete(key: 'local_demo_mode');
+    await tokenStorage.delete(key: _pendingOnboardingKey);
 
     await client.auth.signInWithOAuth(
       OAuthProvider.google,
@@ -160,59 +208,108 @@ class AuthRepository {
     );
   }
 
+  Future<AppUser> completeProfile(Map<String, dynamic> fields) async {
+    final response = await dio.post('/auth/complete-profile', data: fields);
+    final userMap = Map<String, dynamic>.from(response.data['data']['user']);
+    final token =
+        SupabaseService.currentSession?.accessToken ??
+        await tokenStorage.read(key: 'auth_token') ??
+        '';
+    await _persistProfile(userMap, token);
+    if (fields['username'] != null &&
+        fields['username'].toString().trim().isNotEmpty) {
+      try {
+        await SupabaseService.clientOrNull?.auth.updateUser(
+          UserAttributes(
+            data: {
+              'username': fields['username'].toString().trim().toLowerCase(),
+            },
+          ),
+        );
+      } catch (_) {}
+    }
+    return AppUser.fromJson(userMap);
+  }
+
+  Future<String> uploadOnboardingMedia(String filePath, String kind) async {
+    final formData = FormData.fromMap({
+      'file': await MultipartFile.fromFile(filePath),
+    });
+    final res = await dio.post(
+      '/auth/onboarding-upload',
+      queryParameters: {'kind': kind},
+      data: formData,
+      options: Options(contentType: 'multipart/form-data'),
+    );
+    return (res.data['data']?['url'] ?? '').toString();
+  }
+
   Future<AppUser> localDemoBackupLogin(String role) async {
     final demoMap = <String, Map<String, dynamic>>{
       'shopkeeper': {
         'id': 'u1',
         'name': 'Ramesh Kumar Yadav',
+        'username': 'ramesh_demo',
         'email': 'ramesh@demo.com',
         'phone': '+91 98765 11001',
         'village': 'Rampur',
         'role': 'shopkeeper',
         'shopName': 'Yadav General Store',
-        'isEmailVerified': true,
-        'verificationStatus': 'verified',
+        'shopType': 'Kirana / General Store',
+        'profileCompleted': true,
+        'accountStatus': 'active',
+        'emailVerified': true,
+        'isVerified': true,
+        'preferredLanguage': 'en',
         'isDemo': true,
-        'avatar': 'RY',
       },
       'supplier': {
         'id': 'u2',
         'name': 'Priya Nair',
+        'username': 'priya_demo',
         'email': 'supplier@demo.com',
         'phone': '+91 94321 56789',
         'village': 'Bangalore',
         'role': 'supplier',
         'company': 'ITC Foods Division',
-        'isEmailVerified': true,
-        'verificationStatus': 'verified',
+        'businessType': 'FMCG Wholesaler',
+        'profileCompleted': true,
+        'accountStatus': 'active',
+        'emailVerified': true,
+        'isVerified': true,
+        'preferredLanguage': 'en',
         'isDemo': true,
-        'avatar': 'PN',
       },
       'delivery': {
         'id': 'u3',
         'name': 'Sunil Verma',
+        'username': 'sunil_demo',
         'email': 'delivery@demo.com',
         'phone': '+91 97654 33001',
         'village': 'Sitapur',
         'role': 'delivery',
         'vehicleType': 'Tempo (1.5 Ton)',
-        'vehicleNumber': 'UP32 AK 1234',
-        'isEmailVerified': true,
-        'verificationStatus': 'verified',
+        'profileCompleted': true,
+        'accountStatus': 'active',
+        'emailVerified': true,
+        'isVerified': true,
+        'preferredLanguage': 'en',
         'isDemo': true,
-        'avatar': 'SV',
       },
       'admin': {
         'id': 'u4',
         'name': 'Admin Anish',
+        'username': 'admin_demo',
         'email': 'admin@demo.com',
         'phone': '+91 99000 00001',
         'village': 'Central Ops',
         'role': 'admin',
-        'isEmailVerified': true,
-        'verificationStatus': 'verified',
+        'profileCompleted': true,
+        'accountStatus': 'active',
+        'emailVerified': true,
+        'isVerified': true,
+        'preferredLanguage': 'en',
         'isDemo': true,
-        'avatar': 'AA',
       },
     };
     final chosen = demoMap[role] ?? demoMap['shopkeeper']!;
@@ -310,6 +407,18 @@ class AuthRepository {
     final userMap = Map<String, dynamic>.from(response.data['data']);
     await tokenStorage.write(key: 'auth_user', value: userMap['name'] ?? '');
     await tokenStorage.write(key: 'auth_profile', value: jsonEncode(userMap));
+    if (fields['username'] != null &&
+        fields['username'].toString().trim().isNotEmpty) {
+      try {
+        await SupabaseService.clientOrNull?.auth.updateUser(
+          UserAttributes(
+            data: {
+              'username': fields['username'].toString().trim().toLowerCase(),
+            },
+          ),
+        );
+      } catch (_) {}
+    }
     return AppUser.fromJson(userMap);
   }
 

@@ -1,26 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Search, Download } from 'lucide-react';
+import { Search, Download, History } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { apiRequest } from '../../lib/api';
 import { Badge } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
 export default function AdminOrders() {
+  const { t } = useTranslation();
   const [filter, setFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [orders, setOrders] = useState([]);
   const [disputes, setDisputes] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [resolutionNotes, setResolutionNotes] = useState({});
   const [loading, setLoading] = useState(true);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ordRes, dispRes] = await Promise.all([
+      const [ordRes, dispRes, logRes] = await Promise.all([
         apiRequest('/admin/orders'),
         apiRequest('/admin/disputes'),
+        apiRequest('/admin/audit-logs?limit=15').catch(() => []),
       ]);
       setOrders(Array.isArray(ordRes) ? ordRes : []);
       setDisputes(Array.isArray(dispRes) ? dispRes : []);
+      setAuditLogs(Array.isArray(logRes) ? logRes : []);
     } catch (err) {
       toast.error(err.message || 'Could not load admin orders');
     } finally {
@@ -57,9 +63,10 @@ export default function AdminOrders() {
 
   const resolveDispute = async (id, status) => {
     try {
+      const note = resolutionNotes[id]?.trim() || `Marked ${status} by administrator`;
       await apiRequest(`/admin/disputes/${id}`, {
         method: 'PATCH',
-        body: { status, resolutionNote: `Marked ${status} by administrator` },
+        body: { status, resolutionNote: note },
       });
       toast.success(`Dispute marked ${status}`);
       loadAll();
@@ -72,8 +79,8 @@ export default function AdminOrders() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Platform Order & Dispute Monitoring</h2>
-          <p className="text-sm text-gray-500">Monitor collective and individual orders and resolve platform disputes</p>
+          <h2 className="text-xl font-bold text-gray-900">{t('admin.orderMonitoring')}</h2>
+          <p className="text-sm text-gray-500">Monitor collective and individual orders, resolve disputes, and review security audit logs</p>
         </div>
         <button onClick={exportCsv} className="btn-secondary text-xs flex items-center gap-1.5 self-start">
           <Download className="w-3.5 h-3.5" /> Export Orders CSV
@@ -85,24 +92,24 @@ export default function AdminOrders() {
           <input
             type="text"
             className="input pl-10"
-            placeholder="Search by order number, product, or village..."
+            placeholder={t('common.search')}
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
         </div>
         <select className="input sm:w-44" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
-          <option value="all">All Order Types</option>
+          <option value="all">{t('common.all')}</option>
           <option value="collective">Collective Only</option>
           <option value="individual">Individual Only</option>
         </select>
         <select className="input sm:w-40" value={filter} onChange={e => setFilter(e.target.value)}>
-          <option value="all">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="accepted">Accepted</option>
-          <option value="processing">Processing</option>
-          <option value="dispatched">Dispatched</option>
-          <option value="delivered">Delivered</option>
+          <option value="all">{t('common.all')}</option>
+          <option value="pending">{t('orders.statusPending')}</option>
+          <option value="accepted">{t('orders.statusAccepted')}</option>
+          <option value="processing">{t('orders.statusProcessing')}</option>
+          <option value="dispatched">{t('orders.statusDispatched')}</option>
+          <option value="delivered">{t('orders.statusDelivered')}</option>
         </select>
       </div>
 
@@ -111,7 +118,7 @@ export default function AdminOrders() {
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Order</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">{t('orders.orderNumber')}</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Product</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Village</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-600 text-xs">Supplier</th>
@@ -122,7 +129,7 @@ export default function AdminOrders() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? (
-                <tr><td colSpan={7} className="py-8 text-center text-xs text-gray-400">Loading orders...</td></tr>
+                <tr><td colSpan={7} className="py-8 text-center text-xs text-gray-400">{t('common.loading')}</td></tr>
               ) : filtered.map(o => (
                 <tr key={o.id} className="hover:bg-gray-50/60 transition-colors">
                   <td className="py-3 px-4 font-mono text-xs text-gray-600">{o.orderNumber}</td>
@@ -142,27 +149,58 @@ export default function AdminOrders() {
         </div>
       </div>
 
-      {disputes.length > 0 && (
-        <div className="card p-5 space-y-3">
-          <h3 className="font-bold text-gray-900">Complaints & Disputes</h3>
-          {disputes.map(d => (
-            <div key={d.id} className="p-3 bg-page rounded-xl border border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="card p-5 space-y-3">
+        <h3 className="font-bold text-gray-900">Complaints &amp; Disputes</h3>
+        {disputes.length === 0 ? (
+          <p className="text-xs text-gray-500">{t('common.noData')}</p>
+        ) : disputes.map(d => (
+          <div key={d.id} className="p-3 bg-page rounded-xl border border-gray-100 space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="font-semibold text-sm text-gray-900">{d.subject}</div>
                 <div className="text-xs text-gray-500">{d.userName} ({d.userRole}) — {d.description}</div>
               </div>
-              <div className="flex items-center gap-2">
-                <Badge status={d.status} />
-                {d.status === 'open' && (
-                  <button onClick={() => resolveDispute(d.id, 'resolved')} className="btn-primary text-xs py-1 px-3">
-                    Resolve
-                  </button>
-                )}
-              </div>
+              <Badge status={d.status} />
             </div>
-          ))}
-        </div>
-      )}
+            {(d.status === 'open' || d.status === 'in_review') && (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  className="input flex-1 text-xs py-1.5"
+                  placeholder="Resolution note..."
+                  value={resolutionNotes[d.id] || ''}
+                  onChange={e => setResolutionNotes(p => ({ ...p, [d.id]: e.target.value }))}
+                />
+                <button onClick={() => resolveDispute(d.id, 'resolved')} className="btn-primary text-xs py-1.5 px-3">
+                  {t('admin.resolveDispute')}
+                </button>
+                <button onClick={() => resolveDispute(d.id, 'dismissed')} className="btn-secondary text-xs py-1.5 px-3 text-red-600">
+                  {t('admin.dismissDispute')}
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="card p-5 space-y-3">
+        <h3 className="font-bold text-gray-900 flex items-center gap-2">
+          <History className="w-4 h-4 text-forest-600" /> {t('admin.auditLogs')}
+        </h3>
+        {auditLogs.length === 0 ? (
+          <p className="text-xs text-gray-500">{t('common.noData')}</p>
+        ) : (
+          <div className="space-y-2 max-h-60 overflow-y-auto">
+            {auditLogs.map(log => (
+              <div key={log.id} className="p-2.5 bg-page rounded-xl border border-gray-100 text-xs flex justify-between gap-3">
+                <div>
+                  <span className="font-bold text-forest-700">{log.action}</span> · {log.targetType} ({log.actorName || log.actorRole})
+                </div>
+                <span className="text-gray-400 shrink-0">{new Date(log.createdAt).toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
