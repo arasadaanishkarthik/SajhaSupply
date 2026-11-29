@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="bg11" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FDF8EE"/>
+      <stop offset="100%" stop-color="#F5E6C8"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg11)"/>
+  <ellipse cx="200" cy="235" rx="115" ry="22" fill="#D4B483" opacity="0.35"/>
+  <path d="M95 160 C95 225, 305 225, 305 160 Z" fill="#8B5A2B"/>
+  <ellipse cx="200" cy="160" rx="105" ry="28" fill="#A06B38"/>
+  <ellipse cx="200" cy="158" rx="94" ry="22" fill="#EAB308"/>
+  <g fill="#FACC15" stroke="#CA8A04" stroke-width="1">
+    <ellipse cx="165" cy="154" rx="8" ry="5"/><ellipse cx="185" cy="148" rx="8" ry="5"/>
+    <ellipse cx="205" cy="152" rx="8" ry="5"/><ellipse cx="225" cy="149" rx="8" ry="5"/>
+    <ellipse cx="242" cy="156" rx="8" ry="5"/><ellipse cx="150" cy="161" rx="8" ry="5"/>
+    <ellipse cx="176" cy="163" rx="8" ry="5"/><ellipse cx="198" cy="165" rx="8" ry="5"/>
+    <ellipse cx="220" cy="162" rx="8" ry="5"/><ellipse cx="255" cy="161" rx="7" ry="4"/>
+  </g>
+  <rect x="130" y="38" width="140" height="36" rx="18" fill="#174C38"/>
+  <text x="200" y="61" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif" font-size="14" font-weight="bold">CHANA DAL · 1 KG</text>
+</svg>

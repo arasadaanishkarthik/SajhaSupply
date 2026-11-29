@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="bg15" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FEFCE8"/>
+      <stop offset="100%" stop-color="#FEF08A"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg15)"/>
+  <ellipse cx="200" cy="235" rx="130" ry="22" fill="#CA8A04" opacity="0.2"/>
+  <rect x="85" y="190" width="230" height="24" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="3"/>
+  <rect x="115" y="105" width="170" height="86" rx="10" fill="#FDE047" stroke="#EAB308" stroke-width="3"/>
+  <rect x="128" y="118" width="144" height="36" rx="6" fill="#DC2626"/>
+  <text x="200" y="142" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif" font-size="18" font-weight="900">FRESH BUTTER</text>
+  <text x="200" y="174" text-anchor="middle" fill="#854D0E" font-family="sans-serif" font-size="13" font-weight="bold">500g Pasteurised</text>
+</svg>

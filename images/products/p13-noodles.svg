@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="bg13" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="100%" stop-color="#FEF3C7"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg13)"/>
+  <ellipse cx="200" cy="242" rx="120" ry="20" fill="#D97706" opacity="0.18"/>
+  <rect x="95" y="75" width="120" height="145" rx="14" fill="#FACC15" stroke="#CA8A04" stroke-width="3"/>
+  <rect x="108" y="95" width="94" height="46" rx="8" fill="#DC2626"/>
+  <text x="155" y="124" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif" font-size="18" font-weight="900">NOODLES</text>
+  <text x="155" y="165" text-anchor="middle" fill="#78350F" font-family="sans-serif" font-size="12" font-weight="bold">12 × 70g Pack</text>
+  <path d="M225 170 C225 225, 345 225, 345 170 Z" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="3"/>
+  <ellipse cx="285" cy="170" rx="60" ry="16" fill="#F59E0B"/>
+  <path d="M242 168 Q265 150 285 168 T328 168" fill="none" stroke="#FDE68A" stroke-width="4" stroke-linecap="round"/>
+  <path d="M250 174 Q275 158 295 174 T322 174" fill="none" stroke="#FEF3C7" stroke-width="3" stroke-linecap="round"/>
+</svg>
