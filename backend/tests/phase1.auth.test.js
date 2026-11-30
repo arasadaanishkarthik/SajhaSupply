@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
+import Dispute from '../src/models/Dispute.js';
+import AuditLog from '../src/models/AuditLog.js';
+import VillageHub from '../src/models/VillageHub.js';
+import Review from '../src/models/Review.js';
+import PaymentTransaction from '../src/models/PaymentTransaction.js';
 import { seedDemoData } from '../src/scripts/seedDemo.js';
 import { clearTestDb, signSupabaseTestJwt, startTestDb, stopTestDb } from './helpers/testDb.js';
 
@@ -156,6 +161,23 @@ describe('Phase 1: Supabase JWT Verification, Profile Sync, Legacy Migration & I
     assert.equal(Object.keys(first.users).length, 4);
     assert.equal(Object.keys(second.users).length, 4);
     assert.equal(await User.countDocuments({ isDemo: true }), 4);
+    assert.equal(await VillageHub.countDocuments({ isDemo: true }), 5);
+    assert.equal(await Dispute.countDocuments({ isDemo: true }), 2);
+    assert.equal(await AuditLog.countDocuments({ isDemo: true }), 2);
+    assert.equal(await Review.countDocuments({ isDemo: true }), 3);
+    assert.equal(await PaymentTransaction.countDocuments({ isDemo: true }), 2);
+
+    const demoDeliveryToken = await signSupabaseTestJwt({
+      sub: 'demo-supabase-delivery',
+      email: 'delivery@sajhasupply.demo',
+      emailVerified: true,
+    });
+    const deliveryStats = await request(app)
+      .get('/api/deliveries/stats')
+      .set('Authorization', `Bearer ${demoDeliveryToken}`);
+    assert.equal(deliveryStats.status, 200);
+    assert.equal(deliveryStats.body.data.delivered, 1);
+    assert.equal(deliveryStats.body.data.active, 1);
 
     const demoAdminToken = await signSupabaseTestJwt({
       sub: 'demo-supabase-admin',
@@ -166,6 +188,28 @@ describe('Phase 1: Supabase JWT Verification, Profile Sync, Legacy Migration & I
     assert.equal(adminRes.status, 200);
     assert.equal(adminRes.body.data.role, 'admin');
     assert.equal(adminRes.body.data.isDemo, true);
+
+    const overview = await request(app)
+      .get('/api/admin/overview')
+      .set('Authorization', `Bearer ${demoAdminToken}`);
+    assert.equal(overview.status, 200);
+    assert.equal(overview.body.data.stats.totalOrders, 2);
+    assert.ok(overview.body.data.stats.totalProducts > 0);
+
+    const disputes = await request(app)
+      .get('/api/admin/disputes')
+      .set('Authorization', `Bearer ${demoAdminToken}`);
+    assert.equal(disputes.body.data.length, 2);
+
+    const hubs = await request(app)
+      .get('/api/admin/villages')
+      .set('Authorization', `Bearer ${demoAdminToken}`);
+    assert.equal(hubs.body.data.length, 5);
+
+    const auditLogs = await request(app)
+      .get('/api/admin/audit-logs')
+      .set('Authorization', `Bearer ${demoAdminToken}`);
+    assert.equal(auditLogs.body.data.length, 2);
 
     await User.updateOne(
       { supabaseUserId: 'demo-supabase-admin' },

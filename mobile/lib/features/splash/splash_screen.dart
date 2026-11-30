@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app.dart';
 import '../../core/api.dart';
+import '../../core/platform_repository.dart';
 import '../../core/providers/locale_provider.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/theme.dart';
@@ -31,8 +32,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final repo = ref.read(authRepositoryProvider);
     final isLocalDemo = await repo.isLocalDemoSession();
     if (isLocalDemo) {
+      // Restore the demo data flag so all API calls return static data
+      PlatformRepository.isLocalDemo = true;
       final cached = await repo.cachedUser();
       if (cached != null && mounted) {
+        PlatformRepository.localDemoRole = cached.effectiveRole;
         ref.read(currentUserProvider.notifier).state = cached;
         context.go(routeForUser(cached));
         return;

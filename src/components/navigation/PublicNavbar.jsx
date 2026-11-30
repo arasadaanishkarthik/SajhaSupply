@@ -21,11 +21,11 @@ export default function PublicNavbar() {
 
   const navLinks = useMemo(() => [
     { label: t('nav.home'), to: '/', fx: 'glow' },
-    { label: t('nav.howItWorks'), to: '/how-it-works', fx: 'spin' },
-    { label: t('nav.features'), to: '/features', fx: 'pop' },
     { label: t('nav.exploreProducts'), to: '/explore', fx: 'drop' },
+    { label: 'Producers', to: '/producers', fx: 'pop' },
+    { label: 'Collective Selling', to: '/collective-selling', fx: 'spin' },
+    { label: t('nav.howItWorks'), to: '/how-it-works', fx: 'plane' },
     { label: t('nav.about'), to: '/about', fx: 'wave' },
-    { label: t('nav.contact'), to: '/contact', fx: 'plane' },
   ], [t]);
 
   const liquidItems = useMemo(() => {

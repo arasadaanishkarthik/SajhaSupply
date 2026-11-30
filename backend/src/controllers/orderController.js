@@ -9,6 +9,7 @@ import User from '../models/User.js';
 import { demoFilterForUser } from '../utils/demoConfig.js';
 import { calculateDeliveryCharge, computeUnitPriceForQty } from '../utils/pricing.js';
 import { createNotification } from '../services/notificationService.js';
+import { emitToUsers } from '../services/socketService.js';
 import { isPartnerVerified } from '../utils/userStatus.js';
 import { recordAudit } from '../services/auditService.js';
 
@@ -347,11 +348,16 @@ export async function supplierOrderAction(req, res) {
   }
 
   const validTransitions = {
-    pending: ['accepted', 'rejected', 'partially_fulfilled'],
-    accepted: ['processing', 'dispatched', 'partially_fulfilled', 'cancelled'],
-    partially_fulfilled: ['processing', 'dispatched'],
-    processing: ['dispatched'],
-    dispatched: ['delivered'],
+    pending: ['accepted', 'confirmed', 'rejected', 'partially_fulfilled'],
+    accepted: ['processing', 'preparing', 'ready_for_pickup', 'dispatched', 'partially_fulfilled', 'cancelled'],
+    confirmed: ['preparing', 'processing', 'ready_for_pickup', 'dispatched', 'cancelled'],
+    preparing: ['ready_for_pickup', 'processing', 'dispatched', 'cancelled'],
+    ready_for_pickup: ['picked_up', 'dispatched', 'delivered', 'completed'],
+    partially_fulfilled: ['processing', 'preparing', 'ready_for_pickup', 'dispatched'],
+    processing: ['ready_for_pickup', 'dispatched'],
+    dispatched: ['picked_up', 'delivered', 'completed'],
+    picked_up: ['delivered', 'completed'],
+    delivered: ['completed'],
   };
 
   if (!validTransitions[order.status]?.includes(status)) {
@@ -537,4 +543,45 @@ export async function getInvoice(req, res) {
   }
 
   res.json({ success: true, message: 'Invoice fetched', data: invoice });
+}
+
+export async function completeOrder(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Order not found' });
+  }
+  const order = await Order.findOne({ _id: req.params.id, ...demoFilterForUser(req.user) });
+  if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+
+  if (req.user.role !== 'admin' && !order.shopkeeperId.equals(req.user._id)) {
+    return res.status(403).json({ success: false, message: 'Only the buyer can mark this order as completed' });
+  }
+  if (!['delivered', 'ready_for_pickup', 'picked_up'].includes(order.status)) {
+    return res.status(409).json({ success: false, message: `Order must be delivered before completion (current: ${order.status})` });
+  }
+
+  order.status = 'completed';
+  order.statusHistory.push({
+    status: 'completed',
+    note: String(req.body.feedback || 'Confirmed by buyer').trim(),
+    updatedBy: req.user._id,
+  });
+  await order.save();
+
+  if (order.supplierUserId) {
+    await createNotification({
+      userId: order.supplierUserId,
+      type: 'order_delivered',
+      title: `Order completed: ${order.orderNumber}`,
+      message: `${req.user.name} marked order ${order.orderNumber} as completed.`,
+      metadata: { entityType: 'order', entityId: order._id.toString(), link: '/dashboard/supplier/orders' },
+      isDemo: order.isDemo,
+    });
+  }
+
+  res.json({ success: true, message: 'Order marked as completed', data: { ...order.toObject(), id: order._id.toString() } });
+  emitToUsers([order.shopkeeperId, order.supplierUserId], 'order.status.updated', {
+    id: order._id.toString(),
+    orderNumber: order.orderNumber,
+    status: order.status,
+  });
 }

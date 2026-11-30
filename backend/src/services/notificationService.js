@@ -1,6 +1,7 @@
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import { isEmailConfigured, sendEmail } from './emailService.js';
+import { emitToUser } from './socketService.js';
 
 const IMPORTANT_EMAIL_TYPES = new Set([
   'new_order',
@@ -71,7 +72,7 @@ export async function createNotification({
       recipient.pushTokens.length > 0,
   );
 
-  return Notification.create({
+  const created = await Notification.create({
     userId: recipient._id,
     type,
     title,
@@ -84,6 +85,17 @@ export async function createNotification({
     },
     isDemo: demoFlag,
   });
+
+  emitToUser(recipient._id, 'notification.created', {
+    id: created._id.toString(),
+    type: created.type,
+    title: created.title,
+    message: created.message,
+    metadata: created.metadata,
+    createdAt: created.createdAt,
+  });
+
+  return created;
 }
 
 export async function notifyMany(userIds, payloadBuilder) {

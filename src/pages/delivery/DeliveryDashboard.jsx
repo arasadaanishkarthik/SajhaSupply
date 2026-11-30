@@ -1,21 +1,23 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
 import DashboardLayout from '../../components/layout/DashboardLayout';
-import { BarChart3, Truck, Navigation, History, User } from 'lucide-react';
+import { BarChart3, Truck, Navigation, History, Bell, LifeBuoy, User } from 'lucide-react';
 import DeliveryOverview from './DeliveryOverview';
 import DeliveryAssigned from './DeliveryAssigned';
 import DeliveryRoutes from './DeliveryRoutes';
 import DeliveryHistory from './DeliveryHistory';
 import DeliveryProfile from './DeliveryProfile';
+import NotificationsPage from '../common/NotificationsPage';
+import SupportTicketsPage from '../common/SupportTicketsPage';
 
 export default function DeliveryDashboard() {
-  const { t } = useTranslation();
   const tabs = [
-    { label: t('nav.myDashboard'), path: 'overview', icon: BarChart3 },
-    { label: t('delivery.assignedDeliveries'), path: 'assigned', icon: Truck },
+    { label: 'Dashboard', path: 'overview', icon: BarChart3 },
+    { label: 'Assigned Deliveries', path: 'assigned', icon: Truck },
     { label: 'Routes', path: 'routes', icon: Navigation },
-    { label: t('delivery.deliveryHistory'), path: 'history', icon: History },
-    { label: t('nav.myProfile'), path: 'profile', icon: User },
+    { label: 'Delivery History', path: 'history', icon: History },
+    { label: 'Notifications', path: 'notifications', icon: Bell },
+    { label: 'Support', path: 'support', icon: LifeBuoy },
+    { label: 'Profile', path: 'profile', icon: User },
   ];
 
   return (
@@ -26,6 +28,8 @@ export default function DeliveryDashboard() {
         <Route path="assigned" element={<DeliveryAssigned />} />
         <Route path="routes" element={<DeliveryRoutes />} />
         <Route path="history" element={<DeliveryHistory />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="support" element={<SupportTicketsPage />} />
         <Route path="profile" element={<DeliveryProfile />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
       </Routes>

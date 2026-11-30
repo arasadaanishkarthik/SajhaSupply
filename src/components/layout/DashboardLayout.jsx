@@ -6,6 +6,7 @@ import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import DashboardNavbar from '../navigation/DashboardNavbar';
 import { useAuth } from '../../context/AuthContext';
+import { normalizeRole } from '../../lib/roles';
 
 export default function DashboardLayout({ tabs, basePath, children }) {
   const { t } = useTranslation();
@@ -65,7 +66,7 @@ export default function DashboardLayout({ tabs, basePath, children }) {
             </div>
           )}
 
-          {currentUser && !currentUser.isLocalDemo && (currentUser.role === 'supplier' || currentUser.role === 'delivery') && currentUser.verificationStatus !== 'verified' && (
+          {currentUser && !currentUser.isLocalDemo && (normalizeRole(currentUser.role) === 'producer' || normalizeRole(currentUser.role) === 'delivery') && currentUser.verificationStatus !== 'verified' && (
             <div className="bg-blue-50/90 border border-blue-200 rounded-2xl p-3.5 text-xs text-blue-900 font-medium">
               Partner account status: <strong className="uppercase">{currentUser.verificationStatus}</strong>. Admin verification is required before publishing catalog items or accepting delivery assignments.
             </div>
@@ -76,6 +77,7 @@ export default function DashboardLayout({ tabs, basePath, children }) {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full min-w-0"
           >
             {children}
           </motion.div>

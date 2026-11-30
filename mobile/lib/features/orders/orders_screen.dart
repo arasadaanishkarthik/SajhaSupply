@@ -568,7 +568,7 @@ class _PaymentsAndDisputesTab extends ConsumerWidget {
                           margin: const EdgeInsets.only(bottom: 8),
                           child: ListTile(
                             title: Text(
-                              '${d['reason']}',
+                              '${d['subject'] ?? d['reason'] ?? ''}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                               ),

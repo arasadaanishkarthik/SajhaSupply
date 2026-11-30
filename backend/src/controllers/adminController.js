@@ -13,6 +13,7 @@ import { publicUser } from './authController.js';
 import { toLegacyProduct } from './productController.js';
 import { createNotification } from '../services/notificationService.js';
 import { recordAudit } from '../services/auditService.js';
+import { CANONICAL_ROLES, isValidRole, normalizeRole } from '../config/permissions.js';
 
 export async function getAdminOverview(req, res) {
   const filter = demoFilterForUser(req.user);
@@ -78,6 +79,7 @@ export async function getAdminOverview(req, res) {
         totalProducts,
         totalVillages: villagesAgg.length,
         totalCollectiveOrders,
+        totalOrders: orders.length,
         completedOrders,
         totalProcurementValue,
         totalSavingsGenerated,
@@ -205,11 +207,15 @@ export async function verifyPartnerUser(req, res) {
   }
   const target = await User.findOne({ _id: req.params.id, ...demoFilterForUser(req.user) });
   if (!target) return res.status(404).json({ success: false, message: 'User not found' });
-  if (!['supplier', 'delivery'].includes(target.role)) {
-    return res.status(400).json({ success: false, message: 'Only supplier and delivery partner accounts undergo partner KYC verification' });
+  const targetCanonicalRole = normalizeRole(target.role);
+  if (![CANONICAL_ROLES.PRODUCER, CANONICAL_ROLES.DELIVERY].includes(targetCanonicalRole)) {
+    return res.status(400).json({ success: false, message: 'Only producer/supplier and delivery partner accounts undergo partner KYC verification' });
   }
 
   target.verificationStatus = req.body.verificationStatus;
+  if (req.body.verificationNote !== undefined) {
+    target.verificationNote = String(req.body.verificationNote).trim();
+  }
   if (!target.isSuspended) {
     target.accountStatus = target.verificationStatus === 'verified'
       ? 'active'
@@ -229,7 +235,7 @@ export async function verifyPartnerUser(req, res) {
     message:
       target.verificationStatus === 'verified'
         ? 'Your SajhaSupply partner account has been verified by an administrator.'
-        : 'Your partner account verification status was updated by an administrator.',
+        : target.verificationNote || 'Your partner account verification status was updated by an administrator.',
     metadata: {
       entityType: 'user',
       entityId: target._id.toString(),
@@ -243,7 +249,11 @@ export async function verifyPartnerUser(req, res) {
     action: 'USER_VERIFIED',
     targetType: 'user',
     targetId: target._id,
-    details: { role: target.role, verificationStatus: target.verificationStatus },
+    details: {
+      role: target.role,
+      verificationStatus: target.verificationStatus,
+      ...(target.verificationNote ? { verificationNote: target.verificationNote } : {}),
+    },
   });
 
   res.json({ success: true, message: `User verification set to ${target.verificationStatus}`, data: publicUser(target) });
@@ -257,6 +267,9 @@ export async function suspendUser(req, res) {
   if (!target) return res.status(404).json({ success: false, message: 'User not found' });
   if (target._id.equals(req.user._id)) {
     return res.status(400).json({ success: false, message: 'Cannot suspend your own admin account' });
+  }
+  if (normalizeRole(target.role) === CANONICAL_ROLES.SUPER_ADMIN && normalizeRole(req.user.role) !== CANONICAL_ROLES.SUPER_ADMIN) {
+    return res.status(403).json({ success: false, message: 'Only a Super Admin can suspend a Super Admin account' });
   }
 
   target.isSuspended = Boolean(req.body.isSuspended);
@@ -276,6 +289,46 @@ export async function suspendUser(req, res) {
   });
 
   res.json({ success: true, message: target.isSuspended ? 'Account suspended' : 'Account reactivated', data: publicUser(target) });
+}
+
+export async function updateUserRole(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'User not found' });
+  }
+  const target = await User.findOne({ _id: req.params.id, ...demoFilterForUser(req.user) });
+  if (!target) return res.status(404).json({ success: false, message: 'User not found' });
+  if (target._id.equals(req.user._id)) {
+    return res.status(400).json({ success: false, message: 'Cannot change your own role' });
+  }
+
+  const nextRole = String(req.body?.role || '').trim().toLowerCase();
+  if (!isValidRole(nextRole)) {
+    return res.status(400).json({ success: false, message: 'Invalid role specified' });
+  }
+
+  const previousRole = target.role;
+  target.role = nextRole;
+  target.profileCompleted = true;
+  target.tokenVersion = (target.tokenVersion ?? 0) + 1;
+  await target.save();
+
+  await recordAudit({
+    actor: req.user,
+    action: 'USER_ROLE_UPDATED',
+    targetType: 'user',
+    targetId: target._id,
+    details: {
+      previousRole,
+      newRole: target.role,
+      canonicalRole: normalizeRole(target.role),
+    },
+  });
+
+  res.json({
+    success: true,
+    message: `User role updated to ${target.role}`,
+    data: publicUser(target),
+  });
 }
 
 export async function listAdminProducts(req, res) {
@@ -311,16 +364,24 @@ export async function moderateProduct(req, res) {
   if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
 
   product.moderationStatus = req.body.moderationStatus;
-  if (req.body.moderationStatus === 'removed') product.isAvailable = false;
-  else if (req.body.moderationStatus === 'active') product.isAvailable = true;
+  product.moderationNote = req.body.moderationNote !== undefined ? String(req.body.moderationNote).trim() : product.moderationNote;
+  product.reviewedBy = req.user._id;
+  product.reviewedAt = new Date();
+  if (['removed', 'rejected', 'changes_requested'].includes(req.body.moderationStatus)) {
+    product.isAvailable = false;
+  } else if (['active', 'approved'].includes(req.body.moderationStatus)) {
+    product.isAvailable = true;
+  }
   await product.save();
 
   if (product.supplierUserId) {
     await createNotification({
       userId: product.supplierUserId,
-      type: 'system',
+      type: 'product_moderation',
       title: `Product ${product.moderationStatus}: ${product.name}`,
-      message: `Admin updated moderation status of "${product.name}" to ${product.moderationStatus}.`,
+      message: product.moderationNote
+        ? `Review update for "${product.name}" (${product.moderationStatus}): ${product.moderationNote}`
+        : `Reviewer updated moderation status of "${product.name}" to ${product.moderationStatus}.`,
       metadata: { entityType: 'product', entityId: product._id.toString(), link: '/dashboard/supplier/inventory' },
       isDemo: product.isDemo,
     });
@@ -331,7 +392,10 @@ export async function moderateProduct(req, res) {
     action: 'PRODUCT_MODERATED',
     targetType: 'product',
     targetId: product._id,
-    details: { moderationStatus: product.moderationStatus },
+    details: {
+      moderationStatus: product.moderationStatus,
+      ...(product.moderationNote ? { moderationNote: product.moderationNote } : {}),
+    },
   });
 
   res.json({ success: true, message: 'Product moderation updated', data: toLegacyProduct(product) });
@@ -374,6 +438,25 @@ export async function listAdminGroupOrders(req, res) {
     message: 'Group orders fetched',
     data: groups.map((g) => ({ ...g, id: g._id.toString() })),
     meta: { page: parsedPage, limit: parsedLimit, total, totalPages: Math.max(1, Math.ceil(total / parsedLimit)) },
+  });
+}
+
+export async function listAdminEnquiries(req, res) {
+  const EnquiryModel = mongoose.models.Enquiry;
+  if (!EnquiryModel) {
+    return res.json({
+      success: true,
+      message: 'Enquiries fetched',
+      data: [],
+      meta: { page: 1, limit: 20, total: 0, totalPages: 1 },
+    });
+  }
+  const filter = demoFilterForUser(req.user);
+  const enquiries = await EnquiryModel.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+  return res.json({
+    success: true,
+    message: 'Enquiries fetched',
+    data: enquiries.map((e) => ({ ...e, id: e._id.toString() })),
   });
 }
 

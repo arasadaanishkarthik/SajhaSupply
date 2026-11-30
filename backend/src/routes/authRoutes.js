@@ -7,6 +7,7 @@ import {
   loginWithUsername,
   logout,
   me,
+  registerLocalAccount,
   registerRoleProfile,
   registerPushToken,
   syncProfile,
@@ -15,6 +16,7 @@ import {
 } from '../controllers/authController.js';
 import { requireAuth, requireSupabaseToken } from '../middleware/auth.js';
 import { requireRole } from '../middleware/roles.js';
+import { ALL_SUPPORTED_ROLES } from '../config/permissions.js';
 import { onboardingUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -34,7 +36,7 @@ const registrationValidators = [
   body('district').isString().trim().isLength({ min: 2, max: 100 }),
   body('state').isString().trim().isLength({ min: 2, max: 100 }),
   body('pinCode').isString().trim().isLength({ min: 6, max: 6 }),
-  body('role').optional().isIn(['shopkeeper', 'supplier', 'delivery', 'admin']),
+  body('role').optional().isIn(ALL_SUPPORTED_ROLES),
   body('preferredLanguage').optional().isIn(['en', 'te', 'hi']),
   body('address').optional().isString().trim().isLength({ max: 300 }),
 ];
@@ -45,16 +47,35 @@ router.get(
   asyncHandler(checkUsernameAvailability),
 );
 
+const loginValidators = [
+  body('identifier').optional().isString().trim().isLength({ max: 150 }),
+  body('username').optional().isString().trim().isLength({ max: 150 }),
+  body('email').optional().isString().trim().isLength({ max: 150 }),
+  body('password').isString().notEmpty().isLength({ max: 200 }),
+  body('role').optional().isIn(ALL_SUPPORTED_ROLES),
+  validate,
+];
+
+router.post('/login', loginValidators, asyncHandler(loginWithUsername));
+
 router.post(
-  '/username-login',
+  '/register',
+  requireSupabaseToken,
+  asyncHandler(syncProfile),
+);
+
+router.post(
+  '/register-account',
   [
-    body('username').isString().trim().notEmpty().isLength({ max: 30 }),
-    body('password').isString().notEmpty().isLength({ max: 200 }),
-    body('role').optional().isIn(['shopkeeper', 'supplier', 'delivery', 'admin']),
+    body('email').isEmail().trim().normalizeEmail(),
+    body('password').isString().isLength({ min: 6, max: 200 }),
+    ...registrationValidators,
     validate,
   ],
-  asyncHandler(loginWithUsername),
+  asyncHandler(registerLocalAccount),
 );
+
+router.post('/username-login', loginValidators, asyncHandler(loginWithUsername));
 
 router.post(
   '/register/shopkeeper',
@@ -111,7 +132,7 @@ router.post(
     body('state').optional().isString().isLength({ max: 100 }),
     body('shopName').optional().isString().isLength({ max: 120 }),
     body('company').optional().isString().isLength({ max: 120 }),
-    body('role').optional({ nullable: true }).isIn(['shopkeeper', 'supplier', 'delivery', 'admin']),
+    body('role').optional({ nullable: true }).isIn(ALL_SUPPORTED_ROLES),
     validate,
   ],
   asyncHandler(syncProfile),
@@ -155,6 +176,19 @@ router.post(
 router.get('/demo-accounts', asyncHandler(getDemoAccounts));
 router.post('/logout', requireAuth, asyncHandler(logout));
 router.get('/me', requireAuth, asyncHandler(me));
+router.get('/permissions', requireAuth, (req, res) => {
+  res.json({
+    success: true,
+    message: 'Permissions fetched',
+    data: {
+      role: req.user.role || null,
+      canonicalRole: req.canonicalRole || null,
+      permissions: req.permissions || [],
+      accountStatus: req.user.accountStatus,
+      verificationStatus: req.user.verificationStatus,
+    },
+  });
+});
 router.patch(
   '/profile',
   requireAuth,

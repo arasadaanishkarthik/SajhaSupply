@@ -4,6 +4,7 @@ import { apiRequest, LOCAL_DEMO_USER_KEY, onAuthExpired } from '../lib/api';
 import { getAuthRedirectUrl, supabase } from '../lib/supabase';
 import { users as localDemoUsers } from '../data/users';
 import i18n, { setAppLanguage } from '../i18n';
+import { dashboardBaseForRole, normalizeRole } from '../lib/roles';
 
 const AuthContext = createContext(null);
 const USER_CACHE_KEY = 'sajha_user';
@@ -13,13 +14,14 @@ const OAUTH_PROGRESS_KEY = 'sajha_oauth_in_progress';
 export function getPostAuthRoute(user) {
   if (!user) return '/login';
   if (user.isLocalDemo) {
-    return `/dashboard/${user.role || 'shopkeeper'}/overview`;
+    return `${dashboardBaseForRole(user.role)}/overview`;
   }
   if (!user.profileCompleted || !user.role) {
     return '/complete-profile';
   }
+  const canonical = normalizeRole(user.canonicalRole || user.role);
   if (
-    user.role === 'supplier' &&
+    canonical === 'producer' &&
     (user.accountStatus === 'pending' ||
       user.accountStatus === 'pending_verification' ||
       user.accountStatus === 'rejected' ||
@@ -27,7 +29,7 @@ export function getPostAuthRoute(user) {
   ) {
     return '/supplier/pending-verification';
   }
-  return `/dashboard/${user.role}/overview`;
+  return `${dashboardBaseForRole(canonical)}/overview`;
 }
 
 export function AuthProvider({ children }) {

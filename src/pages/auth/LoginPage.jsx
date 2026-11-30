@@ -7,6 +7,8 @@ import { getPostAuthRoute, useAuth } from '../../context/AuthContext';
 import { demoCredentials } from '../../data/users';
 import FarmingBackdrop from '../../components/common/FarmingBackdrop';
 import LanguageSelector from '../../components/common/LanguageSelector';
+import TwoFactorOtpCard, { generateOtpCode, maskContact } from '../../components/auth/TwoFactorOtpCard';
+import { sendOtpVerifiedEmail } from '../../services/emailService';
 import { toast } from 'sonner';
 
 const cardStagger = {
@@ -20,10 +22,12 @@ const fieldFade = {
 };
 
 const LOGIN_ROLES = {
-  shopkeeper: 'Shopkeeper',
-  supplier: 'Supplier',
+  shopkeeper: 'Buyer / Shopkeeper',
+  supplier: 'Producer / Supplier',
   delivery: 'Delivery Partner',
+  moderator: 'Moderator',
   admin: 'Admin',
+  super_admin: 'Super Admin',
 };
 
 export default function LoginPage() {
@@ -37,10 +41,12 @@ export default function LoginPage() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [selectedRole, setSelectedRole] = useState(null);
   const [focusedField, setFocusedField] = useState(null);
+  const [otpChallenge, setOtpChallenge] = useState(null);
   const {
     currentUser,
     isLoading,
     login,
+    logout,
     localDemoLogin,
     loginWithGoogle,
     supabaseDemoEnabled,
@@ -49,9 +55,17 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const localDemoEnabled = import.meta.env.VITE_ENABLE_LOCAL_DEMO !== 'false';
 
-  if (!isLoading && currentUser && (!expectedRole || currentUser.role === expectedRole)) {
+  if (!otpChallenge && !isLoading && currentUser && (!expectedRole || currentUser.role === expectedRole)) {
     return <Navigate to={getPostAuthRoute(currentUser)} replace />;
   }
+
+  const startOtpChallenge = (user, fallbackEmail = '') => {
+    setOtpChallenge({
+      user,
+      contactLabel: maskContact(user, fallbackEmail),
+      code: generateOtpCode(),
+    });
+  };
 
   const handleLogin = async (event) => {
     event.preventDefault();
@@ -62,8 +76,7 @@ export default function LoginPage() {
         toast.error(result.error || 'Login failed');
         return;
       }
-      toast.success(`Welcome back, ${result.user?.name?.split(' ')[0] || 'to SajhaSupply'}!`);
-      navigate(getPostAuthRoute(result.user), { replace: true });
+      startOtpChallenge(result.user, email);
     } catch (error) {
       toast.error(error.message || 'Login failed. Please try again.');
     } finally {
@@ -98,8 +111,7 @@ export default function LoginPage() {
       toast.error(result.error || 'Local demo login failed');
       return;
     }
-    toast.success(`Local Demo Mode: ${result.user.name} (${credential.label})`);
-    navigate(getPostAuthRoute(result.user), { replace: true });
+    startOtpChallenge(result.user, credential.email);
   };
 
   return (
@@ -161,6 +173,36 @@ export default function LoginPage() {
           </motion.svg>
 
           <motion.div variants={cardStagger} initial="hidden" animate="show" className="relative z-10">
+            {otpChallenge ? (
+              <TwoFactorOtpCard
+                contactLabel={otpChallenge.contactLabel}
+                activeCode={otpChallenge.code}
+                onResend={() =>
+                  setOtpChallenge((prev) => (prev ? { ...prev, code: generateOtpCode() } : prev))
+                }
+                onVerified={() => {
+                  const target = getPostAuthRoute(otpChallenge.user);
+                  sendOtpVerifiedEmail({
+                    to_name: otpChallenge.user?.name,
+                    to_email: otpChallenge.user?.email || email,
+                    role: otpChallenge.user?.canonicalRole || otpChallenge.user?.role,
+                    contactLabel: otpChallenge.contactLabel,
+                    dashboardPath: target,
+                  }).then((res) => {
+                    if (res?.success && !res?.duplicate) {
+                      toast.success('OTP verification email sent!');
+                    }
+                  });
+                  setOtpChallenge(null);
+                  navigate(target, { replace: true });
+                }}
+                onChangeAccount={async () => {
+                  setOtpChallenge(null);
+                  await logout();
+                }}
+              />
+            ) : (
+            <>
             <motion.div variants={fieldFade} className="flex items-start justify-between gap-2 mb-6">
               <div>
                 <h1 className="text-2xl font-bold text-[#17251F] mb-1 tracking-tight">
@@ -346,6 +388,8 @@ export default function LoginPage() {
                 Don&apos;t have an account?{' '}
                 <Link to="/register" className="text-forest-700 font-bold hover:underline">Register here</Link>
               </motion.p>
+            )}
+            </>
             )}
           </motion.div>
         </motion.div>

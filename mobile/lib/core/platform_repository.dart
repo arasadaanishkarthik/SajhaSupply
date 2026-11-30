@@ -2,15 +2,30 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
+import 'demo_data.dart';
 import 'models.dart';
 
 final platformRepositoryProvider = Provider(
   (ref) => PlatformRepository(ref.read(dioProvider)),
 );
 
+/// Returns true when a DioException is a network-layer failure (no server
+/// response) rather than an HTTP error response from the server.
+bool _isOfflineError(DioException e) =>
+    e.type == DioExceptionType.connectionError ||
+    e.type == DioExceptionType.connectionTimeout ||
+    e.type == DioExceptionType.receiveTimeout ||
+    e.type == DioExceptionType.sendTimeout ||
+    e.response == null;
+
 class PlatformRepository {
   PlatformRepository(this.dio);
   final Dio dio;
+
+  /// Set to true when the user is in Local Demo Mode so all reads return
+  /// static demo data without touching the network.
+  static bool isLocalDemo = false;
+  static String localDemoRole = 'shopkeeper';
 
   List<Map<String, dynamic>> _listOfMaps(dynamic raw) {
     if (raw is! List) return [];
@@ -35,24 +50,62 @@ class PlatformRepository {
     bool inStockOnly = false,
     int limit = 100,
   }) async {
-    final res = await dio.get(
-      '/products',
-      queryParameters: {
-        if (mine) 'mine': 'true',
-        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
-        if (category != null && category.isNotEmpty && category != 'All')
-          'category': category,
-        if (sort != null && sort.isNotEmpty) 'sort': sort,
-        if (supplierId != null && supplierId.isNotEmpty)
-          'supplierId': supplierId,
-        if (inStockOnly) 'inStock': 'true',
-        'limit': limit,
-      },
-    );
-    return _listOfMaps(res.data['data']).map(Product.fromJson).toList();
+    if (isLocalDemo) {
+      var list = DemoData.products.map(Product.fromJson).toList();
+      if (mine) {
+        list = list.where((p) => p.supplierId == 's2').toList();
+      }
+      if (supplierId != null && supplierId.isNotEmpty) {
+        list = list.where((p) => p.supplierId == supplierId).toList();
+      }
+      if (inStockOnly) list = list.where((p) => p.stock > 0).toList();
+      if (search != null && search.trim().isNotEmpty) {
+        final q = search.trim().toLowerCase();
+        list = list.where((p) => p.name.toLowerCase().contains(q)).toList();
+      }
+      if (category != null && category.isNotEmpty && category != 'All') {
+        list = list.where((p) => p.category == category).toList();
+      }
+      if (sort == 'price_asc') {
+        list.sort((a, b) => a.price.compareTo(b.price));
+      } else if (sort == 'price_desc') {
+        list.sort((a, b) => b.price.compareTo(a.price));
+      }
+      return list.take(limit).toList();
+    }
+    try {
+      final res = await dio.get(
+        '/products',
+        queryParameters: {
+          if (mine) 'mine': 'true',
+          if (search != null && search.trim().isNotEmpty)
+            'search': search.trim(),
+          if (category != null && category.isNotEmpty && category != 'All')
+            'category': category,
+          if (sort != null && sort.isNotEmpty) 'sort': sort,
+          if (supplierId != null && supplierId.isNotEmpty)
+            'supplierId': supplierId,
+          if (inStockOnly) 'inStock': 'true',
+          'limit': limit,
+        },
+      );
+      return _listOfMaps(res.data['data']).map(Product.fromJson).toList();
+    } on DioException catch (e) {
+      if (_isOfflineError(e)) {
+        return DemoData.products.map(Product.fromJson).toList();
+      }
+      rethrow;
+    }
   }
 
   Future<Product> fetchProductDetail(String id) async {
+    if (isLocalDemo) {
+      final matches = DemoData.products.where(
+        (product) => product['_id'] == id || product['id'] == id,
+      );
+      if (matches.isEmpty) throw StateError('Demo product not found: $id');
+      return Product.fromJson(matches.first);
+    }
     final res = await dio.get('/products/$id');
     return Product.fromJson(_mapOf(res.data['data']));
   }
@@ -84,6 +137,7 @@ class PlatformRepository {
   }
 
   Future<List<Map<String, dynamic>>> fetchSuppliers() async {
+    if (isLocalDemo) return DemoData.suppliers;
     final res = await dio.get('/suppliers');
     return _listOfMaps(res.data['data']);
   }
@@ -91,6 +145,7 @@ class PlatformRepository {
   Future<List<Map<String, dynamic>>> fetchSupplierReviews(
     String supplierId,
   ) async {
+    if (isLocalDemo) return DemoData.supplierReviews;
     final res = await dio.get('/suppliers/$supplierId/reviews');
     return _listOfMaps(res.data['data']);
   }
@@ -108,8 +163,14 @@ class PlatformRepository {
 
   // ---------- Cart ----------
   Future<CartSummary> fetchCart() async {
-    final res = await dio.get('/cart');
-    return CartSummary.fromJson(_mapOf(res.data['data']));
+    if (isLocalDemo) return CartSummary.fromJson(DemoData.cart);
+    try {
+      final res = await dio.get('/cart');
+      return CartSummary.fromJson(_mapOf(res.data['data']));
+    } on DioException catch (e) {
+      if (_isOfflineError(e)) return CartSummary.fromJson(DemoData.cart);
+      rethrow;
+    }
   }
 
   Future<void> addToCart(String productId, [int quantity = 1]) async {
@@ -149,16 +210,42 @@ class PlatformRepository {
   }
 
   Future<List<Map<String, dynamic>>> fetchOrders({String? status}) async {
-    final res = await dio.get(
-      '/orders',
-      queryParameters: {
-        if (status != null && status.isNotEmpty) 'status': status,
-      },
-    );
-    return _listOfMaps(res.data['data']);
+    if (isLocalDemo) {
+      var orders = DemoData.orders;
+      if (localDemoRole == 'supplier') {
+        orders = orders.where((order) => order['supplierId'] == 's2').toList();
+      } else if (localDemoRole == 'shopkeeper') {
+        orders = orders
+            .where((order) => order['shopkeeperId'] == 'u1')
+            .toList();
+      }
+      if (status != null && status.isNotEmpty) {
+        orders = orders.where((order) => order['status'] == status).toList();
+      }
+      return orders;
+    }
+    try {
+      final res = await dio.get(
+        '/orders',
+        queryParameters: {
+          if (status != null && status.isNotEmpty) 'status': status,
+        },
+      );
+      return _listOfMaps(res.data['data']);
+    } on DioException catch (e) {
+      if (_isOfflineError(e)) return DemoData.orders;
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> fetchOrderDetail(String id) async {
+    if (isLocalDemo) {
+      final matches = DemoData.orders.where(
+        (order) => order['_id'] == id || order['id'] == id,
+      );
+      if (matches.isEmpty) throw StateError('Demo order not found: $id');
+      return matches.first;
+    }
     final res = await dio.get('/orders/$id');
     return _mapOf(res.data['data']);
   }
@@ -187,6 +274,18 @@ class PlatformRepository {
   }
 
   Future<String> fetchInvoiceHtml(String orderId) async {
+    if (isLocalDemo) {
+      final matches = DemoData.orders.where(
+        (order) => order['_id'] == orderId || order['id'] == orderId,
+      );
+      if (matches.isEmpty) throw StateError('Demo invoice not found: $orderId');
+      final order = matches.first;
+      return '<h1>SajhaSupply Demo Invoice</h1>'
+          '<p>Invoice: ${order['invoiceNo'] ?? 'DEMO'}</p>'
+          '<p>Order: ${order['productName'] ?? 'Order'}</p>'
+          '<p>Total: INR ${order['totalAmount'] ?? 0}</p>'
+          '<p>DEMO DATA - not a tax invoice.</p>';
+    }
     final res = await dio.get(
       '/orders/$orderId/invoice',
       options: Options(responseType: ResponseType.plain),
@@ -195,6 +294,7 @@ class PlatformRepository {
   }
 
   Future<List<Map<String, dynamic>>> fetchPaymentTransactions() async {
+    if (isLocalDemo) return DemoData.paymentTransactions;
     final res = await dio.get('/payments/transactions');
     return _listOfMaps(res.data['data']);
   }
@@ -208,6 +308,7 @@ class PlatformRepository {
   }
 
   Future<List<Map<String, dynamic>>> fetchDisputes() async {
+    if (isLocalDemo) return DemoData.disputes;
     final res = await dio.get('/disputes');
     return _listOfMaps(res.data['data']);
   }
@@ -241,15 +342,48 @@ class PlatformRepository {
     String? village,
     bool mine = false,
   }) async {
-    final res = await dio.get(
-      '/group-orders',
-      queryParameters: {
-        if (status != null && status.isNotEmpty) 'status': status,
-        if (village != null && village.isNotEmpty) 'village': village,
-        if (mine) 'mine': 'true',
-      },
-    );
-    return _listOfMaps(res.data['data']);
+    if (isLocalDemo) {
+      var groups = DemoData.groupOrders;
+      if (mine) {
+        groups = groups
+            .where(
+              (group) => localDemoRole == 'supplier'
+                  ? group['supplierId'] == 's2'
+                  : group['createdBy'] == 'u1',
+            )
+            .toList();
+      }
+      if (status != null && status.isNotEmpty) {
+        groups = groups.where((group) => group['status'] == status).toList();
+      }
+      if (village != null && village.isNotEmpty) {
+        groups = groups
+            .where(
+              (group) => (group['villages'] as List? ?? const []).any(
+                (entry) =>
+                    entry is Map &&
+                    entry['villageName'].toString().toLowerCase() ==
+                        village.toLowerCase(),
+              ),
+            )
+            .toList();
+      }
+      return groups;
+    }
+    try {
+      final res = await dio.get(
+        '/group-orders',
+        queryParameters: {
+          if (status != null && status.isNotEmpty) 'status': status,
+          if (village != null && village.isNotEmpty) 'village': village,
+          if (mine) 'mine': 'true',
+        },
+      );
+      return _listOfMaps(res.data['data']);
+    } on DioException catch (e) {
+      if (_isOfflineError(e)) return DemoData.groupOrders;
+      rethrow;
+    }
   }
 
   Future<void> createGroupOrder({
@@ -296,16 +430,31 @@ class PlatformRepository {
 
   // ---------- Deliveries ----------
   Future<List<Map<String, dynamic>>> fetchDeliveries({String? status}) async {
-    final res = await dio.get(
-      '/deliveries',
-      queryParameters: {
-        if (status != null && status.isNotEmpty) 'status': status,
-      },
-    );
-    return _listOfMaps(res.data['data']);
+    if (isLocalDemo) {
+      var deliveries = DemoData.deliveries;
+      if (status != null && status.isNotEmpty) {
+        deliveries = deliveries
+            .where((delivery) => delivery['status'] == status)
+            .toList();
+      }
+      return deliveries;
+    }
+    try {
+      final res = await dio.get(
+        '/deliveries',
+        queryParameters: {
+          if (status != null && status.isNotEmpty) 'status': status,
+        },
+      );
+      return _listOfMaps(res.data['data']);
+    } on DioException catch (e) {
+      if (_isOfflineError(e)) return DemoData.deliveries;
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> fetchDeliveryStats() async {
+    if (isLocalDemo) return DemoData.deliveryStats;
     final res = await dio.get('/deliveries/stats');
     return _mapOf(res.data['data']);
   }
@@ -349,8 +498,14 @@ class PlatformRepository {
 
   // ---------- Notifications ----------
   Future<List<Map<String, dynamic>>> fetchNotifications() async {
-    final res = await dio.get('/notifications');
-    return _listOfMaps(res.data['data']);
+    if (isLocalDemo) return DemoData.notifications;
+    try {
+      final res = await dio.get('/notifications');
+      return _listOfMaps(res.data['data']);
+    } on DioException catch (e) {
+      if (_isOfflineError(e)) return DemoData.notifications;
+      rethrow;
+    }
   }
 
   Future<void> markNotificationRead(String id) async {
@@ -363,11 +518,23 @@ class PlatformRepository {
 
   // ---------- Admin ----------
   Future<Map<String, dynamic>> fetchAdminStats() async {
-    final res = await dio.get('/admin/stats');
-    return _mapOf(res.data['data']);
+    if (isLocalDemo) return DemoData.adminStats;
+    final res = await dio.get('/admin/overview');
+    final data = _mapOf(res.data['data']);
+    final stats = _mapOf(data['stats']);
+    return {
+      ...data,
+      'users': {'total': stats['totalUsers'] ?? 0},
+      'orders': {
+        'total': stats['totalOrders'] ?? 0,
+        'totalVolume': stats['totalProcurementValue'] ?? 0,
+      },
+      'groups': {'total': stats['totalCollectiveOrders'] ?? 0},
+    };
   }
 
   Future<Map<String, dynamic>> fetchAdminReports() async {
+    if (isLocalDemo) return DemoData.adminReports;
     final res = await dio.get('/admin/reports');
     return _mapOf(res.data['data']);
   }
@@ -376,6 +543,32 @@ class PlatformRepository {
     String? role,
     String? search,
   }) async {
+    if (isLocalDemo) {
+      var users = DemoData.adminUsers
+          .map(
+            (user) => <String, dynamic>{
+              ...user,
+              '_id': user['_id'] ?? user['id'],
+              'isSuspended': user['isSuspended'] ?? false,
+            },
+          )
+          .toList();
+      if (role != null && role.isNotEmpty && role != 'all') {
+        users = users.where((user) => user['role'] == role).toList();
+      }
+      if (search != null && search.trim().isNotEmpty) {
+        final query = search.trim().toLowerCase();
+        users = users
+            .where(
+              (user) =>
+                  '${user['name']} ${user['email']} ${user['username'] ?? ''} ${user['village'] ?? ''}'
+                      .toLowerCase()
+                      .contains(query),
+            )
+            .toList();
+      }
+      return users;
+    }
     final res = await dio.get(
       '/admin/users',
       queryParameters: {
@@ -395,6 +588,7 @@ class PlatformRepository {
   }
 
   Future<List<Map<String, dynamic>>> fetchAdminProducts() async {
+    if (isLocalDemo) return DemoData.products;
     final res = await dio.get('/admin/products');
     return _listOfMaps(res.data['data']);
   }
@@ -411,21 +605,25 @@ class PlatformRepository {
   }
 
   Future<List<Map<String, dynamic>>> fetchAdminGroups() async {
+    if (isLocalDemo) return DemoData.groupOrders;
     final res = await dio.get('/admin/group-orders');
     return _listOfMaps(res.data['data']);
   }
 
   Future<List<Map<String, dynamic>>> fetchAdminOrders() async {
+    if (isLocalDemo) return DemoData.orders;
     final res = await dio.get('/admin/orders');
     return _listOfMaps(res.data['data']);
   }
 
   Future<List<Map<String, dynamic>>> fetchAdminAuditLogs() async {
+    if (isLocalDemo) return DemoData.auditLogs;
     final res = await dio.get('/admin/audit-logs');
     return _listOfMaps(res.data['data']);
   }
 
   Future<List<Map<String, dynamic>>> fetchVillageHubs() async {
+    if (isLocalDemo) return DemoData.villageHubs;
     final res = await dio.get('/admin/villages');
     return _listOfMaps(res.data['data']);
   }

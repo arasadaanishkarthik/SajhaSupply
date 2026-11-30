@@ -15,10 +15,12 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, getPostAuthRoute } from '../../context/AuthContext';
 import { categories } from '../../data/products';
 import { getApiBase, getAuthToken, resolveMediaUrl } from '../../lib/api';
 import LanguageSelector from '../../components/common/LanguageSelector';
+import TwoFactorOtpCard, { generateOtpCode, maskContact } from '../../components/auth/TwoFactorOtpCard';
+import { sendWelcomeEmail } from '../../services/emailService';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Gujarat', 'Haryana',
@@ -84,6 +86,8 @@ export default function CompleteProfilePage() {
     verificationDocumentUrls: [],
   });
 
+  const [otpChallenge, setOtpChallenge] = useState(null);
+
   useEffect(() => {
     if (!currentUser) return;
     setForm((prev) => ({
@@ -121,14 +125,11 @@ export default function CompleteProfilePage() {
   }
 
   if (currentUser.isLocalDemo) {
-    return <Navigate to={`/dashboard/${currentUser.role || 'shopkeeper'}/overview`} replace />;
+    return <Navigate to={getPostAuthRoute(currentUser)} replace />;
   }
 
-  if (currentUser.profileCompleted && currentUser.role) {
-    if (currentUser.role === 'supplier' && (currentUser.accountStatus !== 'active' || currentUser.verificationStatus !== 'verified')) {
-      return <Navigate to="/supplier/pending-verification" replace />;
-    }
-    return <Navigate to={`/dashboard/${currentUser.role}/overview`} replace />;
+  if (!otpChallenge && currentUser.profileCompleted && currentUser.role) {
+    return <Navigate to={getPostAuthRoute(currentUser)} replace />;
   }
 
   const setField = (key, value) => {
@@ -270,13 +271,12 @@ export default function CompleteProfilePage() {
       };
 
       const savedUser = await completeProfile(payload);
-      if (savedUser.role === 'supplier') {
-        toast.success('Supplier profile submitted! Pending admin verification.');
-        navigate('/supplier/pending-verification', { replace: true });
-      } else {
-        toast.success(`Welcome to SajhaSupply, ${savedUser.name.split(' ')[0]}!`);
-        navigate('/dashboard/shopkeeper/overview', { replace: true });
-      }
+      toast.success('Profile saved! Please verify your 6-digit OTP to continue.');
+      setOtpChallenge({
+        user: savedUser,
+        contactLabel: maskContact({ phone: form.phone, email: currentUser.email }, currentUser.email),
+        code: generateOtpCode(),
+      });
     } catch (err) {
       toast.error(err.message || 'Could not complete profile setup');
     } finally {
@@ -322,6 +322,32 @@ export default function CompleteProfilePage() {
           animate={{ opacity: 1, y: 0 }}
           className="glass-card p-6 sm:p-8 border border-white/80 shadow-2xl space-y-6"
         >
+          {otpChallenge ? (
+            <TwoFactorOtpCard
+              contactLabel={otpChallenge.contactLabel}
+              activeCode={otpChallenge.code}
+              onResend={() =>
+                setOtpChallenge((prev) => (prev ? { ...prev, code: generateOtpCode() } : prev))
+              }
+              onVerified={() => {
+                const target = getPostAuthRoute(otpChallenge.user);
+                sendWelcomeEmail({
+                  to_name: otpChallenge.user?.name || form.name,
+                  to_email: otpChallenge.user?.email || currentUser?.email,
+                  role: otpChallenge.user?.canonicalRole || otpChallenge.user?.role || selectedRole,
+                  dashboardPath: target,
+                }).then((res) => {
+                  if (res?.success && !res?.duplicate) {
+                    toast.success('Welcome & OTP verified email sent!');
+                  }
+                });
+                setOtpChallenge(null);
+                navigate(target, { replace: true });
+              }}
+              onChangeAccount={handleSwitchAccount}
+            />
+          ) : (
+          <>
           {/* Trusted Google Account Prefill Summary */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-gray-100">
             <div>
@@ -762,6 +788,8 @@ export default function CompleteProfilePage() {
               </motion.form>
             )}
           </AnimatePresence>
+          </>
+          )}
         </motion.div>
       </div>
     </div>

@@ -4,11 +4,14 @@ import Order from '../models/Order.js';
 import GroupOrder from '../models/GroupOrder.js';
 import Review from '../models/Review.js';
 import User from '../models/User.js';
+import PlatformSettings from '../models/PlatformSettings.js';
 import { demoFilterForUser } from '../utils/demoConfig.js';
 import { storageService } from '../services/storageService.js';
 import { createNotification } from '../services/notificationService.js';
+import { emitMarketplace } from '../services/socketService.js';
 import { isPartnerVerified } from '../utils/userStatus.js';
 import { assertValidUploadedBuffer } from '../middleware/upload.js';
+import { CANONICAL_ROLES, normalizeRole } from '../config/permissions.js';
 
 export function toLegacyProduct(p) {
   const obj = p.toObject ? p.toObject() : p;
@@ -64,9 +67,14 @@ export async function listProducts(req, res) {
     search,
     sort,
     village,
+    district,
+    mandal,
+    state,
+    location,
     supplierId,
     inStock,
     lowStock,
+    minQty,
     mine,
     minPrice,
     maxPrice,
@@ -77,12 +85,15 @@ export async function listProducts(req, res) {
     paginated,
   } = req.query;
 
+  const isProducerMine = normalizeRole(req.user?.role) === CANONICAL_ROLES.PRODUCER && mine === 'true';
   const andClauses = [
     demoFilterForUser(req.user),
-    { moderationStatus: { $ne: 'removed' } },
+    isProducerMine
+      ? { moderationStatus: { $ne: 'removed' } }
+      : { moderationStatus: { $nin: ['removed', 'rejected', 'changes_requested'] } },
   ];
 
-  if (req.user?.role === 'supplier' && mine === 'true') {
+  if (isProducerMine) {
     if (!isPartnerVerified(req.user)) {
       return res.status(403).json({
         success: false,
@@ -116,10 +127,36 @@ export async function listProducts(req, res) {
 
   if (village) {
     const regex = new RegExp(escapeRegex(village), 'i');
-    andClauses.push({ $or: [{ location: regex }, { serviceVillages: regex }] });
+    andClauses.push({ $or: [{ location: regex }, { serviceVillages: regex }, { 'locationDetails.village': regex }] });
+  }
+  if (mandal) {
+    const regex = new RegExp(escapeRegex(mandal), 'i');
+    andClauses.push({ $or: [{ location: regex }, { 'locationDetails.mandal': regex }] });
+  }
+  if (district) {
+    const regex = new RegExp(escapeRegex(district), 'i');
+    andClauses.push({ $or: [{ location: regex }, { 'locationDetails.district': regex }] });
+  }
+  if (state) {
+    const regex = new RegExp(escapeRegex(state), 'i');
+    andClauses.push({ $or: [{ location: regex }, { 'locationDetails.state': regex }] });
+  }
+  if (location) {
+    const regex = new RegExp(escapeRegex(location), 'i');
+    andClauses.push({
+      $or: [
+        { location: regex },
+        { serviceVillages: regex },
+        { 'locationDetails.village': regex },
+        { 'locationDetails.mandal': regex },
+        { 'locationDetails.district': regex },
+        { 'locationDetails.state': regex },
+      ],
+    });
   }
 
   if (inStock === 'true') andClauses.push({ availableStock: { $gt: 0 } });
+  if (minQty !== undefined && minQty !== '') andClauses.push({ availableStock: { $gte: Number(minQty) } });
   if (lowStock === 'true') andClauses.push({ $expr: { $lte: ['$availableStock', '$lowStockThreshold'] } });
 
   if (minPrice !== undefined || maxPrice !== undefined) {
@@ -217,7 +254,9 @@ export async function createProduct(req, res) {
     availableStock = 0,
     lowStockThreshold = 50,
     isAvailable = true,
+    availabilityStatus,
     location = '',
+    locationDetails,
     serviceVillages = [],
     unit = 'unit',
     tags = [],
@@ -227,6 +266,14 @@ export async function createProduct(req, res) {
   if (pricingError) {
     return res.status(400).json({ success: false, message: pricingError });
   }
+
+  const settings = await PlatformSettings.findOne({ key: 'global' }).lean();
+  const isStaff = [CANONICAL_ROLES.ADMIN, CANONICAL_ROLES.SUPER_ADMIN].includes(normalizeRole(req.user.role));
+  const requiresReview = Boolean(settings?.requireProductModeration) && !isStaff;
+  const stockNum = Number(availableStock);
+  const lowThresholdNum = Number(lowStockThreshold);
+  const computedAvailabilityStatus = availabilityStatus
+    || (stockNum <= 0 ? 'out_of_stock' : stockNum <= lowThresholdNum ? 'low_stock' : 'in_stock');
 
   const computedCategoryId = categoryId || category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const product = await Product.create({
@@ -241,13 +288,16 @@ export async function createProduct(req, res) {
     wholesalePrice: Number(wholesalePrice),
     minimumOrderQuantity: Number(minimumOrderQuantity),
     bulkTiers: Array.isArray(bulkTiers) ? bulkTiers : [],
-    availableStock: Number(availableStock),
-    lowStockThreshold: Number(lowStockThreshold),
-    isAvailable: Boolean(isAvailable),
+    availableStock: stockNum,
+    lowStockThreshold: lowThresholdNum,
+    isAvailable: requiresReview ? false : Boolean(isAvailable),
+    availabilityStatus: computedAvailabilityStatus,
+    moderationStatus: requiresReview ? 'pending_review' : 'active',
     supplier: req.user.company || req.user.name,
     supplierId: req.user._id.toString(),
     supplierUserId: req.user._id,
     location: location || req.user.location || req.user.village || '',
+    ...(locationDetails ? { locationDetails } : {}),
     serviceVillages: Array.isArray(serviceVillages) ? serviceVillages : [],
     unit,
     tags: Array.isArray(tags) ? tags : [],
@@ -255,6 +305,42 @@ export async function createProduct(req, res) {
   });
 
   res.status(201).json({ success: true, message: 'Product created successfully', data: toLegacyProduct(product) });
+}
+
+export async function updateProductAvailability(req, res) {
+  const product = await findProductByParam(req.params.id);
+  if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
+
+  const isOwner = product.supplierUserId?.equals(req.user._id) || product.supplierId === req.user._id.toString();
+  const isStaff = [CANONICAL_ROLES.ADMIN, CANONICAL_ROLES.SUPER_ADMIN].includes(normalizeRole(req.user.role));
+  if (!isStaff && !isOwner) {
+    return res.status(403).json({ success: false, message: 'You can only update your own products' });
+  }
+  if (Boolean(product.isDemo) !== Boolean(req.user.isDemo)) {
+    return res.status(403).json({ success: false, message: 'Cross-environment product modification is forbidden' });
+  }
+
+  if (req.body.availableStock !== undefined) {
+    product.availableStock = Math.max(0, Number(req.body.availableStock));
+  }
+  if (req.body.availabilityStatus) {
+    product.availabilityStatus = req.body.availabilityStatus;
+    if (req.body.availabilityStatus === 'out_of_stock') {
+      product.isAvailable = false;
+    } else if (req.body.isAvailable === undefined) {
+      product.isAvailable = true;
+    }
+  }
+  if (req.body.isAvailable !== undefined) {
+    product.isAvailable = Boolean(req.body.isAvailable);
+    if (!product.isAvailable && !req.body.availabilityStatus) {
+      product.availabilityStatus = 'out_of_stock';
+    }
+  }
+
+  await product.save();
+  emitMarketplace('product.updated', { id: product._id.toString(), availabilityStatus: product.availabilityStatus, isAvailable: product.isAvailable });
+  res.json({ success: true, message: 'Product availability updated', data: toLegacyProduct(product) });
 }
 
 export async function updateProduct(req, res) {
@@ -387,7 +473,7 @@ export async function uploadProductImage(req, res) {
 
 export async function listSupplierProfiles(req, res) {
   const filter = {
-    role: 'supplier',
+    role: { $in: ['supplier', 'producer'] },
     isSuspended: false,
     verificationStatus: 'verified',
     ...demoFilterForUser(req.user),
@@ -420,6 +506,52 @@ export async function listSupplierProfiles(req, res) {
       verified: s.verificationStatus === 'verified',
       totalProducts: countMap.get(s._id.toString()) || 0,
     })),
+  });
+}
+
+export async function getProducerDetails(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Producer not found' });
+  }
+  const producer = await User.findOne({
+    _id: req.params.id,
+    role: { $in: ['supplier', 'producer'] },
+    isSuspended: false,
+    ...demoFilterForUser(req.user),
+  })
+    .select('name email phone village district state company businessType location supplierDescription minOrderValue deliveryDays rating verificationStatus isDemo')
+    .lean();
+
+  if (!producer) {
+    return res.status(404).json({ success: false, message: 'Producer not found' });
+  }
+
+  const products = await Product.find({
+    supplierUserId: producer._id,
+    moderationStatus: { $nin: ['removed', 'rejected', 'changes_requested'] },
+    isAvailable: true,
+    ...demoFilterForUser(req.user),
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  res.json({
+    success: true,
+    message: 'Producer details fetched',
+    data: {
+      producer: {
+        id: producer._id.toString(),
+        name: producer.company || producer.name,
+        contact: producer.name,
+        phone: producer.phone,
+        businessType: producer.businessType || 'Producer',
+        location: producer.location || [producer.village, producer.district, producer.state].filter(Boolean).join(', '),
+        description: producer.supplierDescription || '',
+        rating: producer.rating ?? 4.5,
+        verificationStatus: producer.verificationStatus,
+      },
+      products: products.map(toLegacyProduct),
+    },
   });
 }
 

@@ -3,6 +3,7 @@ import { HashRouter as Router, Routes, Route, Navigate, Outlet, useLocation } fr
 import { Toaster } from 'sonner';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
+import { RealtimeSync } from './lib/socket';
 import ProtectedRoute from './components/common/ProtectedRoute';
 import PublicNavbar from './components/navigation/PublicNavbar';
 
@@ -13,7 +14,11 @@ import HowItWorksPage from './pages/public/HowItWorksPage';
 import FeaturesPage from './pages/public/FeaturesPage';
 import ExplorePage from './pages/public/ExplorePage';
 import ProductDetailPage from './pages/public/ProductDetailPage';
+import ProducersPage from './pages/public/ProducersPage';
+import ProducerDetailPage from './pages/public/ProducerDetailPage';
+import CollectiveSellingPage from './pages/public/CollectiveSellingPage';
 import ContactPage from './pages/public/ContactPage';
+import HelpPage from './pages/public/HelpPage';
 
 // Auth
 import LoginPage from './pages/auth/LoginPage';
@@ -28,7 +33,9 @@ import ShopkeeperDashboard from './pages/shopkeeper/ShopkeeperDashboard';
 import SupplierDashboard from './pages/supplier/SupplierDashboard';
 import SupplierPendingPage from './pages/supplier/SupplierPendingPage';
 import DeliveryDashboard from './pages/delivery/DeliveryDashboard';
+import ModeratorDashboard from './pages/moderator/ModeratorDashboard';
 import AdminDashboard from './pages/admin/AdminDashboard';
+import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard';
 
 function PublicLayout() {
   const { pathname } = useLocation();
@@ -50,6 +57,7 @@ export default function App() {
     <Router>
       <AuthProvider>
         <CartProvider>
+          <RealtimeSync />
           <Toaster
             position="top-right"
             toastOptions={{
@@ -67,7 +75,11 @@ export default function App() {
               <Route path="/features" element={<FeaturesPage />} />
               <Route path="/explore" element={<ExplorePage />} />
               <Route path="/products/:id" element={<ProductDetailPage />} />
+              <Route path="/producers" element={<ProducersPage />} />
+              <Route path="/producers/:id" element={<ProducerDetailPage />} />
+              <Route path="/collective-selling" element={<CollectiveSellingPage />} />
               <Route path="/contact" element={<ContactPage />} />
+              <Route path="/help" element={<HelpPage />} />
             </Route>
 
             {/* Auth */}
@@ -84,7 +96,15 @@ export default function App() {
             <Route
               path="/dashboard/shopkeeper/*"
               element={
-                <ProtectedRoute role="shopkeeper">
+                <ProtectedRoute role="buyer">
+                  <ShopkeeperDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/dashboard/buyer/*"
+              element={
+                <ProtectedRoute role="buyer">
                   <ShopkeeperDashboard />
                 </ProtectedRoute>
               }
@@ -92,7 +112,15 @@ export default function App() {
             <Route
               path="/dashboard/supplier/*"
               element={
-                <ProtectedRoute role="supplier">
+                <ProtectedRoute role="producer">
+                  <SupplierDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/dashboard/producer/*"
+              element={
+                <ProtectedRoute role="producer">
                   <SupplierDashboard />
                 </ProtectedRoute>
               }
@@ -106,10 +134,26 @@ export default function App() {
               }
             />
             <Route
+              path="/dashboard/moderator/*"
+              element={
+                <ProtectedRoute roles={['moderator', 'admin', 'super_admin']}>
+                  <ModeratorDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/dashboard/admin/*"
               element={
                 <ProtectedRoute role="admin">
                   <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/dashboard/super-admin/*"
+              element={
+                <ProtectedRoute role="super_admin">
+                  <SuperAdminDashboard />
                 </ProtectedRoute>
               }
             />

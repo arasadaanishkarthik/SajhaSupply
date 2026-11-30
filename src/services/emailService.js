@@ -57,3 +57,42 @@ async function send(templateName, values) {
 
 export const sendAccountEmail = (values) => send('account', values);
 export const sendUpdateEmail = (values) => send('updates', values);
+
+function getAppOriginUrl(routePath = '/') {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/#${routePath.startsWith('/') ? routePath : `/${routePath}`}`;
+  }
+  return `https://sajhasupply.in/#${routePath.startsWith('/') ? routePath : `/${routePath}`}`;
+}
+
+export function sendWelcomeEmail({ to_name, to_email, role = 'user', dashboardPath = '/' }) {
+  if (!to_email || to_email.endsWith('@demo.com')) {
+    return Promise.resolve({ success: false, skipped: true, message: 'Skipped demo email' });
+  }
+  return sendAccountEmail({
+    to_name: to_name || 'SajhaSupply Member',
+    to_email,
+    subject: 'Welcome to SajhaSupply — Account & OTP Verified',
+    heading: 'Welcome to SajhaSupply!',
+    message: 'Your registration and 6-digit OTP verification are complete. Your account is now active and ready to use.',
+    details: `Role: ${role} · Status: OTP Verified`,
+    action_text: 'Open Your Dashboard',
+    action_url: getAppOriginUrl(dashboardPath),
+  });
+}
+
+export function sendOtpVerifiedEmail({ to_name, to_email, role = 'user', contactLabel = '', dashboardPath = '/' }) {
+  if (!to_email || to_email.endsWith('@demo.com')) {
+    return Promise.resolve({ success: false, skipped: true, message: 'Skipped demo email' });
+  }
+  return sendAccountEmail({
+    to_name: to_name || 'SajhaSupply Member',
+    to_email,
+    subject: 'SajhaSupply Security Alert — OTP Verified',
+    heading: 'OTP Verified Successfully',
+    message: 'A 6-digit Two-Factor Authentication code was just verified for your SajhaSupply login.',
+    details: `Role: ${role}${contactLabel ? ` · Verified via: ${contactLabel}` : ''}`,
+    action_text: 'Open Your Dashboard',
+    action_url: getAppOriginUrl(dashboardPath),
+  });
+}

@@ -33,7 +33,7 @@ All protected API routes validate **Supabase access tokens** via `jose` against 
 ## Orders, Invoices & Deliveries
 
 - `POST /api/orders/checkout`, `GET /api/orders`, `GET /api/orders/:id`, `POST /api/orders/:id/cancel`, `POST /api/orders/:id/supplier-action`, `GET /api/orders/:id/invoice`
-- `GET /api/deliveries`, `GET /api/deliveries/partners`, `POST /api/deliveries/:id/assign`, `POST /api/deliveries/:id/respond`, `PATCH /api/deliveries/:id/status`, `POST /api/deliveries/:id/proof`
+- `GET /api/deliveries`, `GET /api/deliveries/stats` (delivery-partner counts), `GET /api/deliveries/partners`, `POST /api/deliveries/:id/assign`, `POST /api/deliveries/:id/respond`, `PATCH /api/deliveries/:id/status`, `POST /api/deliveries/:id/proof`
 
 ## Notifications & Admin
 
@@ -44,7 +44,7 @@ All protected API routes validate **Supabase access tokens** via `jose` against 
 ## Scripts
 
 - `npm run seed` — seed real catalog products (`isDemo: false`)
-- `npm run seed:demo` — repeatable demo MongoDB seed (`ENABLE_DEMO_ACCOUNTS=true`, non-production only)
+- `npm run seed:demo` — repeatable, isolated demo seed for the four role accounts, catalog, orders, groups, deliveries, invoices, payments, reviews, disputes, village hubs, audit history, and notifications (`ENABLE_DEMO_ACCOUNTS=true`, non-production only)
 - `npm run seed:supabase-demo` — provision & link real Supabase Auth demo users (requires server-only `SUPABASE_SECRET_KEY`)
 - `npm run create-admin` — securely create an admin profile (`ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD`)
 - `npm run link-admin` — link an existing or new admin account to a Supabase UID (`ADMIN_EMAIL`, `ADMIN_USERNAME`, and `ADMIN_SUPABASE_UID`)

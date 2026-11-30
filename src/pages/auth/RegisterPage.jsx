@@ -7,18 +7,38 @@ import { getPostAuthRoute, useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import FarmingBackdrop from '../../components/common/FarmingBackdrop';
 import LanguageSelector from '../../components/common/LanguageSelector';
+import TwoFactorOtpCard, { generateOtpCode, maskContact } from '../../components/auth/TwoFactorOtpCard';
+import { sendWelcomeEmail } from '../../services/emailService';
 
 const indianStates = [
-  'Uttar Pradesh',
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
   'Bihar',
-  'Madhya Pradesh',
-  'Rajasthan',
-  'Maharashtra',
+  'Chhattisgarh',
+  'Goa',
   'Gujarat',
-  'Punjab',
   'Haryana',
-  'Uttarakhand',
+  'Himachal Pradesh',
   'Jharkhand',
+  'Karnataka',
+  'Keralam',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
 ];
 
 const roles = [
@@ -56,10 +76,11 @@ export default function RegisterPage() {
     licenseNumber: '',
     role: 'shopkeeper',
   });
-  const { currentUser, isLoading, register, loginWithGoogle, checkUsernameAvailability } = useAuth();
+  const [otpChallenge, setOtpChallenge] = useState(null);
+  const { currentUser, isLoading, register, logout, loginWithGoogle, checkUsernameAvailability } = useAuth();
   const navigate = useNavigate();
 
-  if (!isLoading && currentUser) {
+  if (!otpChallenge && !isLoading && currentUser) {
     return <Navigate to={getPostAuthRoute(currentUser)} replace />;
   }
 
@@ -120,12 +141,22 @@ export default function RegisterPage() {
         return;
       }
       if (result.emailConfirmationRequired) {
-        setConfirmationSent(true);
-        toast.success('Check your inbox to verify your email, then sign in!');
+        toast.success('Details saved! Please verify your 6-digit OTP.');
+        setOtpChallenge({
+          user: result.user || null,
+          pendingEmailConfirmation: true,
+          contactLabel: maskContact({ mobile: form.mobile, email: form.email }, form.email),
+          code: generateOtpCode(),
+        });
         return;
       }
-      toast.success('Account created and synchronized!');
-      navigate(getPostAuthRoute(result.user), { replace: true });
+      toast.success('Account created! Please verify your 6-digit OTP.');
+      setOtpChallenge({
+        user: result.user,
+        pendingEmailConfirmation: false,
+        contactLabel: maskContact({ mobile: form.mobile, email: form.email }, form.email),
+        code: generateOtpCode(),
+      });
     } catch (error) {
       toast.error(error.message || 'Registration failed. Please try again.');
     } finally {
@@ -151,7 +182,7 @@ export default function RegisterPage() {
     <div className="min-h-screen bg-[#F5F9F4] flex items-center justify-center p-4 relative overflow-hidden">
       <FarmingBackdrop variant="grains" />
 
-      <div className="w-full max-w-md relative z-10">
+      <div className="w-full max-w-xl relative z-10 my-4">
         <Link to="/" className="flex items-center gap-2.5 justify-center mb-7 group">
           <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-white/95 border border-white shadow-md">
             <div className="w-9 h-9 bg-forest-600 rounded-xl flex items-center justify-center shadow-sm group-hover:bg-forest-700 transition-all">
@@ -180,7 +211,43 @@ export default function RegisterPage() {
             transition={{ duration: 7, repeat: Infinity, ease: 'linear' }}
           />
 
-          {confirmationSent ? (
+          {otpChallenge ? (
+            <div className="relative z-10">
+              <TwoFactorOtpCard
+                contactLabel={otpChallenge.contactLabel}
+                activeCode={otpChallenge.code}
+                onResend={() =>
+                  setOtpChallenge((prev) => (prev ? { ...prev, code: generateOtpCode() } : prev))
+                }
+                onVerified={() => {
+                  const target = otpChallenge.user ? getPostAuthRoute(otpChallenge.user) : '/login';
+                  sendWelcomeEmail({
+                    to_name: otpChallenge.user?.name || form.name,
+                    to_email: otpChallenge.user?.email || form.email,
+                    role: otpChallenge.user?.canonicalRole || otpChallenge.user?.role || form.role,
+                    dashboardPath: target,
+                  }).then((res) => {
+                    if (res?.success && !res?.duplicate) {
+                      toast.success('Welcome & OTP verified email sent!');
+                    }
+                  });
+                  const needsEmailConfirm = otpChallenge.pendingEmailConfirmation;
+                  const userObj = otpChallenge.user;
+                  setOtpChallenge(null);
+                  if (needsEmailConfirm && !userObj) {
+                    setConfirmationSent(true);
+                    toast.info('Please check your email inbox to confirm your account before signing in.');
+                  } else {
+                    navigate(target, { replace: true });
+                  }
+                }}
+                onChangeAccount={async () => {
+                  setOtpChallenge(null);
+                  await logout();
+                }}
+              />
+            </div>
+          ) : confirmationSent ? (
             <div className="relative z-10 text-center py-4 space-y-4">
               <CheckCircle2 className="w-12 h-12 text-forest-600 mx-auto" />
               <h1 className="text-xl font-bold text-[#17251F]">Verify Your Email</h1>
@@ -211,36 +278,40 @@ export default function RegisterPage() {
 
               <form onSubmit={handleNext} className="space-y-4">
                 {step === 1 && (
-                  <>
-                    <div>
-                      <label htmlFor="register-name" className="label">{t('onboarding.fullName')}</label>
-                      <input id="register-name" className="input" placeholder="Ramesh Kumar" value={form.name} onChange={(event) => updateField('name', event.target.value)} autoComplete="name" required />
+                  <div className="space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label htmlFor="register-name" className="label">{t('onboarding.fullName')}</label>
+                        <input id="register-name" className="input" placeholder="Ramesh Kumar" value={form.name} onChange={(event) => updateField('name', event.target.value)} autoComplete="name" required />
+                      </div>
+                      <div>
+                        <label htmlFor="register-username" className="label flex items-center justify-between">
+                          <span>{t('auth.username')}</span>
+                          {usernameStatus === 'available' && <span className="text-[10px] font-bold text-forest-700 normal-case">{t('auth.usernameAvailable')}</span>}
+                          {usernameStatus === 'taken' && <span className="text-[10px] font-bold text-red-600 normal-case">{t('auth.usernameTaken')}</span>}
+                          {usernameStatus === 'invalid' && <span className="text-[10px] font-bold text-red-600 normal-case">{t('auth.usernameHint')}</span>}
+                        </label>
+                        <input
+                          id="register-username"
+                          className="input lowercase"
+                          placeholder={t('auth.usernamePlaceholder')}
+                          value={form.username}
+                          onChange={(event) => updateField('username', event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                          onBlur={(event) => verifyUsernameLive(event.target.value)}
+                          autoComplete="username"
+                          required
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label htmlFor="register-username" className="label flex items-center justify-between">
-                        <span>{t('auth.username')}</span>
-                        {usernameStatus === 'available' && <span className="text-[10px] font-bold text-forest-700 normal-case">{t('auth.usernameAvailable')}</span>}
-                        {usernameStatus === 'taken' && <span className="text-[10px] font-bold text-red-600 normal-case">{t('auth.usernameTaken')}</span>}
-                        {usernameStatus === 'invalid' && <span className="text-[10px] font-bold text-red-600 normal-case">{t('auth.usernameHint')}</span>}
-                      </label>
-                      <input
-                        id="register-username"
-                        className="input lowercase"
-                        placeholder={t('auth.usernamePlaceholder')}
-                        value={form.username}
-                        onChange={(event) => updateField('username', event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                        onBlur={(event) => verifyUsernameLive(event.target.value)}
-                        autoComplete="username"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="register-mobile" className="label">Mobile Number</label>
-                      <input id="register-mobile" className="input" placeholder="+91 98765 43210" value={form.mobile} onChange={(event) => updateField('mobile', event.target.value)} autoComplete="tel" required />
-                    </div>
-                    <div>
-                      <label htmlFor="register-email" className="label">Email Address</label>
-                      <input id="register-email" type="email" className="input" placeholder="ramesh@example.com" value={form.email} onChange={(event) => updateField('email', event.target.value)} autoComplete="email" required />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label htmlFor="register-mobile" className="label">Mobile Number</label>
+                        <input id="register-mobile" className="input" placeholder="+91 98765 43210" value={form.mobile} onChange={(event) => updateField('mobile', event.target.value)} autoComplete="tel" required />
+                      </div>
+                      <div>
+                        <label htmlFor="register-email" className="label">Email Address</label>
+                        <input id="register-email" type="email" className="input" placeholder="ramesh@example.com" value={form.email} onChange={(event) => updateField('email', event.target.value)} autoComplete="email" required />
+                      </div>
                     </div>
                     <div>
                       <label htmlFor="register-password" className="label">Password (minimum 8 characters)</label>
@@ -268,33 +339,33 @@ export default function RegisterPage() {
                     </div>
                     <fieldset>
                       <legend className="label">Select Your Role</legend>
-                      <div className="grid grid-cols-1 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {roles.map((role) => (
                           <button
                             key={role.value}
                             type="button"
                             onClick={() => updateField('role', role.value)}
                             aria-pressed={form.role === role.value}
-                            className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
-                              form.role === role.value ? 'border-forest-600 bg-forest-50/90 shadow-xs' : 'border-forest-200/80 bg-forest-50/40 hover:bg-forest-50/80 hover:border-forest-400/70'
+                            className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all ${
+                              form.role === role.value ? 'border-[#31572C] bg-[#ECF39E]/35 shadow-xs' : 'border-forest-200/80 bg-forest-50/40 hover:bg-forest-50/80 hover:border-forest-400/70'
                             }`}
                           >
-                            <span className="text-xl">{role.icon}</span>
-                            <span>
+                            <span className="text-lg shrink-0">{role.icon}</span>
+                            <span className="min-w-0">
                               <span className="block text-xs font-bold text-[#17251F]">{role.label}</span>
-                              <span className="block text-[11px] text-[#64746B]">{role.desc}</span>
+                              <span className="block text-[10px] text-[#64746B] leading-snug">{role.desc}</span>
                             </span>
                           </button>
                         ))}
                       </div>
                     </fieldset>
-                  </>
+                  </div>
                 )}
 
                 {step === 2 && (
-                  <>
+                  <div className="space-y-3.5">
                     {form.role === 'shopkeeper' ? (
-                      <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
                           <label htmlFor="register-shop" className="label">Shop Name</label>
                           <input id="register-shop" className="input" value={form.shopName} onChange={(event) => updateField('shopName', event.target.value)} required />
@@ -303,16 +374,18 @@ export default function RegisterPage() {
                           <label htmlFor="register-shop-type" className="label">Shop Type</label>
                           <input id="register-shop-type" className="input" value={form.shopType} onChange={(event) => updateField('shopType', event.target.value)} required />
                         </div>
-                      </>
+                      </div>
                     ) : form.role === 'supplier' ? (
                       <>
-                        <div>
-                          <label htmlFor="register-company" className="label">Company Name</label>
-                          <input id="register-company" className="input" value={form.company} onChange={(event) => updateField('company', event.target.value)} required />
-                        </div>
-                        <div>
-                          <label htmlFor="register-supplier-type" className="label">Supplier Type</label>
-                          <input id="register-supplier-type" className="input" value={form.businessType} onChange={(event) => updateField('businessType', event.target.value)} required />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label htmlFor="register-company" className="label">Company Name</label>
+                            <input id="register-company" className="input" value={form.company} onChange={(event) => updateField('company', event.target.value)} required />
+                          </div>
+                          <div>
+                            <label htmlFor="register-supplier-type" className="label">Supplier Type</label>
+                            <input id="register-supplier-type" className="input" value={form.businessType} onChange={(event) => updateField('businessType', event.target.value)} required />
+                          </div>
                         </div>
                         <div>
                           <label htmlFor="register-address" className="label">Business Address</label>
@@ -324,7 +397,7 @@ export default function RegisterPage() {
                         </div>
                       </>
                     ) : (
-                      <>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                         <div>
                           <label htmlFor="register-vehicle-type" className="label">Vehicle Type</label>
                           <input id="register-vehicle-type" className="input" value={form.vehicleType} onChange={(event) => updateField('vehicleType', event.target.value)} required />
@@ -337,27 +410,31 @@ export default function RegisterPage() {
                           <label htmlFor="register-license-number" className="label">Driving License Number</label>
                           <input id="register-license-number" className="input" value={form.licenseNumber} onChange={(event) => updateField('licenseNumber', event.target.value)} required />
                         </div>
-                      </>
+                      </div>
                     )}
-                    <div>
-                      <label htmlFor="register-village" className="label">Village / Town Hub</label>
-                      <input id="register-village" className="input" placeholder="e.g. Rampur" value={form.village} onChange={(event) => updateField('village', event.target.value)} required />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label htmlFor="register-village" className="label">Village / Town Hub</label>
+                        <input id="register-village" className="input" placeholder="e.g. Rampur" value={form.village} onChange={(event) => updateField('village', event.target.value)} required />
+                      </div>
+                      <div>
+                        <label htmlFor="register-district" className="label">District</label>
+                        <input id="register-district" className="input" placeholder="e.g. Sitapur" value={form.district} onChange={(event) => updateField('district', event.target.value)} required />
+                      </div>
                     </div>
-                    <div>
-                      <label htmlFor="register-district" className="label">District</label>
-                      <input id="register-district" className="input" placeholder="e.g. Sitapur" value={form.district} onChange={(event) => updateField('district', event.target.value)} required />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label htmlFor="register-state" className="label">State</label>
+                        <select id="register-state" className="input" value={form.state} onChange={(event) => updateField('state', event.target.value)}>
+                          {indianStates.map((state) => <option key={state} value={state}>{state}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="register-pincode" className="label">PIN Code</label>
+                        <input id="register-pincode" className="input" value={form.pinCode} onChange={(event) => updateField('pinCode', event.target.value.replace(/[^\d]/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} required />
+                      </div>
                     </div>
-                    <div>
-                      <label htmlFor="register-state" className="label">State</label>
-                      <select id="register-state" className="input" value={form.state} onChange={(event) => updateField('state', event.target.value)}>
-                        {indianStates.map((state) => <option key={state} value={state}>{state}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="register-pincode" className="label">PIN Code</label>
-                      <input id="register-pincode" className="input" value={form.pinCode} onChange={(event) => updateField('pinCode', event.target.value.replace(/[^\d]/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} required />
-                    </div>
-                  </>
+                  </div>
                 )}
 
                 <div className="flex gap-2.5 pt-2">

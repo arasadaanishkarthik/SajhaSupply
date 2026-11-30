@@ -7,7 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../admin/admin_monitor_screen.dart';
 import '../auth/auth_repository.dart';
 import '../deliveries/deliveries_screen.dart';
-import '../groups/group_orders_screen.dart';
+import '../enquiries/enquiries_screen.dart';
 import '../home/home_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../orders/orders_screen.dart';
@@ -100,7 +100,7 @@ class _ShopkeeperShellState extends State<ShopkeeperShell> {
     const screens = [
       HomeScreen(),
       ProductsScreen(),
-      GroupOrdersScreen(),
+      EnquiriesScreen(producerMode: false),
       OrdersScreen(),
       ProfileScreen(),
     ];
@@ -114,21 +114,21 @@ class _ShopkeeperShellState extends State<ShopkeeperShell> {
           NavigationDestination(
             icon: const Icon(Icons.home_outlined),
             selectedIcon: const Icon(Icons.home_rounded),
-            label: l10n.navOverview,
+            label: 'Home',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.storefront_outlined),
-            selectedIcon: const Icon(Icons.storefront_rounded),
-            label: l10n.navCatalog,
+            icon: const Icon(Icons.search_outlined),
+            selectedIcon: const Icon(Icons.search_rounded),
+            label: 'Explore',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.groups_outlined),
-            selectedIcon: const Icon(Icons.groups_rounded),
-            label: l10n.navGroups,
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            selectedIcon: const Icon(Icons.chat_bubble_rounded),
+            label: 'Enquiries',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.receipt_long_outlined),
-            selectedIcon: const Icon(Icons.receipt_long_rounded),
+            icon: const Icon(Icons.inventory_2_outlined),
+            selectedIcon: const Icon(Icons.inventory_2_rounded),
             label: l10n.navOrders,
           ),
           NavigationDestination(
@@ -156,10 +156,10 @@ class _SupplierShellState extends State<SupplierShell> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     const screens = [
+      HomeScreen(),
       SupplierInventoryScreen(),
-      GroupOrdersScreen(supplierMode: true),
+      EnquiriesScreen(producerMode: true),
       OrdersScreen(supplierMode: true),
-      NotificationsScreen(),
       ProfileScreen(),
     ];
 
@@ -170,24 +170,24 @@ class _SupplierShellState extends State<SupplierShell> {
         onDestinationSelected: (v) => setState(() => index = v),
         destinations: [
           NavigationDestination(
+            icon: const Icon(Icons.home_outlined),
+            selectedIcon: const Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
             icon: const Icon(Icons.inventory_2_outlined),
             selectedIcon: const Icon(Icons.inventory_2_rounded),
-            label: l10n.navInventory,
+            label: 'Products',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.groups_outlined),
-            selectedIcon: const Icon(Icons.groups_rounded),
-            label: l10n.navBulkRequests,
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            selectedIcon: const Icon(Icons.chat_bubble_rounded),
+            label: 'Enquiries',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.local_shipping_outlined),
-            selectedIcon: const Icon(Icons.local_shipping_rounded),
+            icon: const Icon(Icons.shopping_bag_outlined),
+            selectedIcon: const Icon(Icons.shopping_bag_rounded),
             label: l10n.navOrders,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.notifications_outlined),
-            selectedIcon: const Icon(Icons.notifications_rounded),
-            label: l10n.notifications,
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline),
@@ -298,6 +298,58 @@ class _AdminShellState extends State<AdminShell> {
             icon: const Icon(Icons.assessment_outlined),
             selectedIcon: const Icon(Icons.assessment_rounded),
             label: l10n.navReports,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.person_outline),
+            selectedIcon: const Icon(Icons.person_rounded),
+            label: l10n.navProfile,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ModeratorShell extends StatefulWidget {
+  const ModeratorShell({super.key});
+
+  @override
+  State<ModeratorShell> createState() => _ModeratorShellState();
+}
+
+class _ModeratorShellState extends State<ModeratorShell> {
+  int index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    const screens = [
+      AdminMonitorScreen(section: AdminSection.moderation),
+      AdminMonitorScreen(section: AdminSection.reports),
+      NotificationsScreen(),
+      ProfileScreen(),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(index: index, children: screens),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (v) => setState(() => index = v),
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.gavel_outlined),
+            selectedIcon: Icon(Icons.gavel_rounded),
+            label: 'Moderation',
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.assessment_outlined),
+            selectedIcon: const Icon(Icons.assessment_rounded),
+            label: l10n.navReports,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.notifications_outlined),
+            selectedIcon: const Icon(Icons.notifications_rounded),
+            label: l10n.notifications,
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline),
