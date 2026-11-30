@@ -9,7 +9,7 @@
 | Cart | `src/context/CartContext.jsx`, Explore cart drawer | Persist against authenticated account via cart API; retain local behavior for unavailable API/guest use |
 | Shopkeeper dashboard | `src/pages/shopkeeper/` | Mobile home/catalog/cart/profile map to existing dashboard concepts; other dashboard features are out of Phase 1 mobile scope |
 | Supplier, delivery, admin dashboards | `src/pages/{supplier,delivery,admin}/` | Existing website experience remains as-is; models/API should avoid pretending unsupported workflows are live |
-| Brand and assets | `src/index.css`, `tailwind.config.js`, `public/images/`, `public/fonts/` | Carry visual tokens/assets into mobile where practical; do not revise web styling |
+| Brand and assets | `src/index.css`, `tailwind.config.js`, `public/images/`, `public/fonts/` | Carry visual tokens/assets into mobile where practical; the Flutter home banner reuses the website market photo; do not revise web styling |
 
 ## Flutter screen mapping
 

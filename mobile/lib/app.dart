@@ -15,7 +15,9 @@ import 'features/auth/auth_screen.dart';
 import 'features/auth/complete_profile_screen.dart';
 import 'features/auth/pending_verification_screen.dart';
 import 'features/cart/cart_screen.dart';
+import 'features/collective/collective_selling_screen.dart';
 import 'features/deliveries/deliveries_screen.dart';
+import 'features/supplier/supplier_inventory_screen.dart';
 import 'features/groups/group_orders_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/notifications/notifications_screen.dart';
@@ -34,9 +36,10 @@ String routeForUser(AppUser? user) {
   if (user.needsProfileCompletion) return '/complete-profile';
   if (user.isPendingApproval) return '/pending-verification';
   return switch (user.effectiveRole) {
-    'supplier' => '/supplier',
+    'supplier' || 'producer' => '/supplier',
     'delivery' => '/delivery',
-    'admin' => '/admin',
+    'moderator' => '/moderator',
+    'admin' || 'super_admin' => '/admin',
     _ => '/shopkeeper',
   };
 }
@@ -81,20 +84,22 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       final role = user.effectiveRole;
-      if (loc.startsWith('/admin') && role != 'admin') {
+      final isAdmin = role == 'admin' || role == 'super_admin';
+      final isProducer = role == 'supplier' || role == 'producer';
+      final isBuyer = role == 'shopkeeper' || role == 'buyer';
+      if (loc.startsWith('/admin') && !isAdmin) {
         return routeForUser(user);
       }
-      if (loc.startsWith('/supplier') &&
-          role != 'supplier' &&
-          role != 'admin') {
+      if (loc.startsWith('/moderator') && role != 'moderator' && !isAdmin) {
         return routeForUser(user);
       }
-      if (loc.startsWith('/delivery') &&
-          role != 'delivery' &&
-          role != 'admin') {
+      if (loc.startsWith('/supplier') && !isProducer && !isAdmin) {
         return routeForUser(user);
       }
-      if (loc.startsWith('/shopkeeper') && role != 'shopkeeper') {
+      if (loc.startsWith('/delivery') && role != 'delivery' && !isAdmin) {
+        return routeForUser(user);
+      }
+      if (loc.startsWith('/shopkeeper') && !isBuyer) {
         return routeForUser(user);
       }
       return null;
@@ -118,6 +123,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/shopkeeper', builder: (_, __) => const ShopkeeperShell()),
       GoRoute(path: '/supplier', builder: (_, __) => const SupplierShell()),
       GoRoute(path: '/delivery', builder: (_, __) => const DeliveryShell()),
+      GoRoute(path: '/moderator', builder: (_, __) => const ModeratorShell()),
       GoRoute(path: '/admin', builder: (_, __) => const AdminShell()),
       GoRoute(path: '/products', builder: (_, __) => const ProductsScreen()),
       GoRoute(
@@ -126,6 +132,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             ProductDetailScreen(id: state.pathParameters['id']!),
       ),
       GoRoute(path: '/groups', builder: (_, __) => const GroupOrdersScreen()),
+      GoRoute(
+        path: '/collective-selling',
+        builder: (_, __) => const CollectiveSellingScreen(),
+      ),
+      GoRoute(
+        path: '/add-product',
+        builder: (_, __) => const SupplierInventoryScreen(),
+      ),
       GoRoute(path: '/orders', builder: (_, __) => const OrdersScreen()),
       GoRoute(
         path: '/deliveries',
@@ -161,9 +175,32 @@ class _SajhaSupplyAppState extends ConsumerState<SajhaSupplyApp> {
       final session = data.session;
       if (event == AuthChangeEvent.signedIn && session != null) {
         try {
-          final user = await ref
+          // Check if we already have a fully-completed user in state.
+          // If so, skip the syncProfile network call to avoid a re-login
+          // resetting the router to /complete-profile.
+          final existing = ref.read(currentUserProvider);
+          if (existing != null &&
+              existing.profileCompleted &&
+              existing.role != null &&
+              existing.role!.isNotEmpty) {
+            // Already loaded from me() or previous sync – just route correctly.
+            if (mounted) {
+              ref.read(routerProvider).go(routeForUser(existing));
+            }
+            return;
+          }
+
+          // Try the backend /auth/me first to get the full profile.
+          // Falls back to syncProfile if the user is new (no DB record yet).
+          AppUser? user;
+          try {
+            user = await ref.read(authRepositoryProvider).me();
+          } catch (_) {}
+
+          user ??= await ref
               .read(authRepositoryProvider)
               .syncProfile(accessToken: session.accessToken);
+
           if (mounted) {
             ref.read(currentUserProvider.notifier).state = user;
             ref.read(routerProvider).go(routeForUser(user));

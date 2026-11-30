@@ -76,6 +76,7 @@ describe('Phase 7: Google OAuth First-Time Profile Setup, Role Selection & Suppl
     await request(app).post('/api/auth/sync-profile').set('Authorization', `Bearer ${token}`).send({});
 
     const validBase = {
+      username: 'validator_user',
       name: 'Validator User',
       phone: '9876543210',
       address: '12 Main Bazaar Road',
@@ -131,6 +132,7 @@ describe('Phase 7: Google OAuth First-Time Profile Setup, Role Selection & Suppl
       .set('Authorization', `Bearer ${token}`)
       .send({
         role: 'shopkeeper',
+        username: 'ramesh_yadav',
         name: 'Ramesh Yadav',
         phone: '+91 9876543210',
         shopName: 'Yadav Kirana Mart',
@@ -177,6 +179,7 @@ describe('Phase 7: Google OAuth First-Time Profile Setup, Role Selection & Suppl
       .set('Authorization', `Bearer ${token}`)
       .send({
         role: 'supplier',
+        username: 'ramesh_yadav',
         name: 'Ramesh Yadav',
         phone: '9876543210',
         address: 'Near Bus Stand, Ward 4',
@@ -232,6 +235,7 @@ describe('Phase 7: Google OAuth First-Time Profile Setup, Role Selection & Suppl
       .set('Authorization', `Bearer ${supToken}`)
       .send({
         role: 'supplier',
+        username: 'priya_dist',
         name: 'Priya Nair',
         phone: '9432156789',
         company: 'Bharat Agro Wholesale',

@@ -7,10 +7,22 @@ import { clearTestDb, signSupabaseTestJwt, startTestDb, stopTestDb } from './hel
 
 async function createVerifiedUser({ sub, name, email, role, village = 'Rampur' }) {
   const token = await signSupabaseTestJwt({ sub, email, emailVerified: true });
+  const username = `test_${sub.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`.slice(0, 24);
+  const registration = role === 'supplier'
+    ? {
+        username, name, phone: '9876543210', companyName: 'Test Supplier',
+        supplierType: 'Wholesale Trader', businessAddress: 'Test Business Address',
+        village, district: 'Test District', state: 'Uttar Pradesh', pinCode: '261001',
+      }
+    : {
+        username, name, phone: '9876543210', shopName: 'Test Shop', shopType: 'Kirana',
+        village, district: 'Test District', state: 'Uttar Pradesh', pinCode: '261001',
+      };
   const res = await request(app)
-    .post('/api/auth/sync-profile')
+    .post(`/api/auth/register/${role}`)
     .set('Authorization', `Bearer ${token}`)
-    .send({ name, role, village });
+    .send(registration);
+  assert.ok([200, 201].includes(res.status), res.body?.message);
   return { user: res.body.data.user, token };
 }
 

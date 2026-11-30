@@ -3,11 +3,13 @@ import { body, query } from 'express-validator';
 import {
   createProduct,
   deleteProduct,
+  getProducerDetails,
   getProduct,
   listProductReviews,
   listProducts,
   listSupplierProfiles,
   updateProduct,
+  updateProductAvailability,
   uploadProductImage,
   upsertProductReview,
 } from '../controllers/productController.js';
@@ -36,6 +38,7 @@ router.get(
 );
 
 router.get('/suppliers', optionalAuth, asyncHandler(listSupplierProfiles));
+router.get('/suppliers/:id', optionalAuth, asyncHandler(getProducerDetails));
 
 router.post(
   '/upload-image',
@@ -64,6 +67,19 @@ router.post(
 );
 
 router.patch('/:id', requireAuth, requireRole('supplier', 'admin'), requireVerifiedAccount, asyncHandler(updateProduct));
+router.patch(
+  '/:id/availability',
+  requireAuth,
+  requireRole('supplier', 'admin'),
+  requireVerifiedAccount,
+  [
+    body('isAvailable').optional().isBoolean(),
+    body('availableStock').optional().isInt({ min: 0 }),
+    body('availabilityStatus').optional().isIn(['in_stock', 'low_stock', 'out_of_stock']),
+    validate,
+  ],
+  asyncHandler(updateProductAvailability),
+);
 router.delete('/:id', requireAuth, requireRole('supplier', 'admin'), requireVerifiedAccount, asyncHandler(deleteProduct));
 
 router.get('/:id/reviews', optionalAuth, asyncHandler(listProductReviews));

@@ -1,8 +1,10 @@
 // SajhaSupply - Group Orders Data
+const relativeDate = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
 export const groupOrders = [
   {
     id: 'go1',
-    title: 'Cooking Oil Bulk Order – November 2024',
+    title: 'Cooking Oil Collective Order',
     productId: 'p1',
     productName: 'Fortune Sunflower Oil',
     productVariant: '1 Litre',
@@ -14,9 +16,9 @@ export const groupOrders = [
     unitPrice: 125,
     bulkPrice: 108,
     savingsPerUnit: 17,
-    deadline: '2024-12-05',
+    deadline: relativeDate(14),
     createdBy: 'u1',
-    createdAt: '2024-11-18',
+    createdAt: relativeDate(-2),
     villages: [
       { villageId: 'v1', villageName: 'Rampur', qty: 200, shopkeepers: 8 },
       { villageId: 'v2', villageName: 'Shivpur', qty: 150, shopkeepers: 6 },
@@ -44,9 +46,9 @@ export const groupOrders = [
     unitPrice: 220,
     bulkPrice: 198,
     savingsPerUnit: 22,
-    deadline: '2024-12-08',
+    deadline: relativeDate(21),
     createdBy: 'u6',
-    createdAt: '2024-11-20',
+    createdAt: relativeDate(-3),
     villages: [
       { villageId: 'v1', villageName: 'Rampur', qty: 100, shopkeepers: 7 },
       { villageId: 'v3', villageName: 'Anandpur', qty: 180, shopkeepers: 9 },
@@ -128,9 +130,9 @@ export const groupOrders = [
     unitPrice: 96,
     bulkPrice: 83,
     savingsPerUnit: 13,
-    deadline: '2024-12-10',
+    deadline: relativeDate(28),
     createdBy: 'u6',
-    createdAt: '2024-11-22',
+    createdAt: relativeDate(-1),
     villages: [
       { villageId: 'v2', villageName: 'Shivpur', qty: 150, shopkeepers: 7 },
       { villageId: 'v4', villageName: 'Lakshmipur', qty: 170, shopkeepers: 8 },
@@ -183,9 +185,9 @@ export const groupOrders = [
     unitPrice: 220,
     bulkPrice: 196,
     savingsPerUnit: 24,
-    deadline: '2024-12-15',
+    deadline: relativeDate(30),
     createdBy: 'u5',
-    createdAt: '2024-11-21',
+    createdAt: relativeDate(-2),
     villages: [
       { villageId: 'v2', villageName: 'Shivpur', qty: 100, shopkeepers: 5 },
       { villageId: 'v5', villageName: 'Devgaon', qty: 80, shopkeepers: 4 },

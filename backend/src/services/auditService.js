@@ -1,4 +1,5 @@
 import AuditLog from '../models/AuditLog.js';
+import { normalizeRole } from '../config/permissions.js';
 
 export async function recordAudit({ actor = null, action, targetType, targetId = '', details = {}, isDemo = false }) {
   try {
@@ -6,6 +7,7 @@ export async function recordAudit({ actor = null, action, targetType, targetId =
       actorId: actor?._id || null,
       actorName: actor?.name || '',
       actorRole: actor?.role || '',
+      actorCanonicalRole: normalizeRole(actor?.role) || '',
       action,
       targetType,
       targetId: targetId ? String(targetId) : '',

@@ -1,12 +1,17 @@
+import { CANONICAL_ROLES, isValidRole, normalizeRole } from '../config/permissions.js';
+
 export function isUserProfileComplete(user) {
   if (!user) return false;
   if (typeof user.profileCompleted === 'boolean') return user.profileCompleted;
-  return Boolean(user.role && ['shopkeeper', 'supplier', 'delivery', 'admin'].includes(user.role));
+  return isValidRole(user.role);
 }
 
 export function isPartnerVerified(user) {
   if (!user) return false;
-  if (user.role !== 'supplier' && user.role !== 'delivery') return true;
+  const canonicalRole = normalizeRole(user.role);
+  if (canonicalRole !== CANONICAL_ROLES.PRODUCER && canonicalRole !== CANONICAL_ROLES.DELIVERY) {
+    return true;
+  }
   if (!isUserProfileComplete(user)) return false;
   return (
     user.verificationStatus === 'verified' &&

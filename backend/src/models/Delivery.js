@@ -38,6 +38,8 @@ const deliverySchema = new mongoose.Schema({
     notes: { type: String, default: '' },
     confirmedAt: { type: Date, default: null },
   },
+  verificationCode: { type: String, trim: true, default: '' },
+  verifiedByCode: { type: Boolean, default: false },
   timeline: [deliveryTimelineSchema],
   assignedAt: { type: Date, default: null },
   pickedUpAt: { type: Date, default: null },

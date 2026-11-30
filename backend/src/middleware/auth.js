@@ -1,8 +1,59 @@
+import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import RevokedToken from '../models/RevokedToken.js';
 import { verifySupabaseToken } from '../services/supabaseJwt.js';
 import { isDemoModeEnabled } from '../utils/demoConfig.js';
 import { isPartnerVerified, isUserProfileComplete } from '../utils/userStatus.js';
+import { CANONICAL_ROLES, getEffectivePermissions, normalizeRole } from '../config/permissions.js';
+
+const LOCAL_JWT_ISSUER = 'sajhasupply-local';
+
+function getLocalJwtSecret() {
+  return process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || 'sajhasupply-local-dev-secret';
+}
+
+export function signLocalUserToken(user) {
+  const payload = {
+    sub: String(user._id),
+    localUserId: String(user._id),
+    email: user.email || null,
+    role: user.role || 'buyer',
+    jti: crypto.randomUUID(),
+  };
+  return jwt.sign(payload, getLocalJwtSecret(), {
+    algorithm: 'HS256',
+    issuer: LOCAL_JWT_ISSUER,
+    expiresIn: '7d',
+  });
+}
+
+export function verifyLocalUserToken(token) {
+  const decoded = jwt.verify(token, getLocalJwtSecret(), {
+    algorithms: ['HS256'],
+    issuer: LOCAL_JWT_ISSUER,
+  });
+  if (!decoded || typeof decoded !== 'object' || !decoded.localUserId) {
+    throw new Error('Invalid local token payload');
+  }
+  return {
+    sub: String(decoded.localUserId),
+    localUserId: String(decoded.localUserId),
+    email: decoded.email || null,
+    role: decoded.role || 'buyer',
+    jti: decoded.jti || null,
+    exp: decoded.exp || null,
+    isLocalToken: true,
+  };
+}
+
+async function verifyAnyAuthToken(token) {
+  try {
+    return await verifySupabaseToken(token);
+  } catch {
+    return verifyLocalUserToken(token);
+  }
+}
 
 export async function requireSupabaseToken(req, res, next) {
   const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
@@ -32,7 +83,12 @@ export async function requireSupabaseToken(req, res, next) {
 }
 
 export async function resolveMongoUserFromClaims(claims) {
-  const user = await User.findOne({ supabaseUserId: claims.sub });
+  let user = null;
+  if (claims?.isLocalToken && claims?.localUserId) {
+    user = await User.findById(claims.localUserId);
+  } else if (claims?.sub) {
+    user = await User.findOne({ supabaseUserId: claims.sub });
+  }
   if (!user) {
     return {
       error: 'SajhaSupply profile not found for this Supabase account. Complete profile sync first.',
@@ -69,7 +125,7 @@ export async function requireAuth(req, res, next) {
 
   let claims;
   try {
-    claims = await verifySupabaseToken(token);
+    claims = await verifyAnyAuthToken(token);
   } catch {
     return res.status(401).json({ success: false, message: 'Invalid or expired token' });
   }
@@ -93,6 +149,8 @@ export async function requireAuth(req, res, next) {
     }
 
     req.user = resolved.user;
+    req.canonicalRole = normalizeRole(resolved.user.role);
+    req.permissions = getEffectivePermissions(resolved.user);
     return next();
   } catch (err) {
     return next(err);
@@ -103,7 +161,7 @@ export async function optionalAuth(req, res, next) {
   const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return next();
   try {
-    const claims = await verifySupabaseToken(token);
+    const claims = await verifyAnyAuthToken(token);
     if (claims.jti) {
       const revoked = await RevokedToken.exists({ jti: claims.jti });
       if (revoked) return next();
@@ -112,6 +170,8 @@ export async function optionalAuth(req, res, next) {
     if (!resolved.error) {
       req.supabaseClaims = claims;
       req.user = resolved.user;
+      req.canonicalRole = normalizeRole(resolved.user.role);
+      req.permissions = getEffectivePermissions(resolved.user);
     }
   } catch {
     // Ignore invalid optional tokens on public routes
@@ -155,7 +215,8 @@ export function requireVerifiedAccount(req, res, next) {
       message: 'Please complete your profile and role selection before continuing.',
     });
   }
-  if ((req.user.role === 'supplier' || req.user.role === 'delivery') && !isPartnerVerified(req.user)) {
+  const canonicalRole = normalizeRole(req.user.role);
+  if ((canonicalRole === CANONICAL_ROLES.PRODUCER || canonicalRole === CANONICAL_ROLES.DELIVERY) && !isPartnerVerified(req.user)) {
     return res.status(403).json({
       success: false,
       code: 'ACCOUNT_NOT_VERIFIED',

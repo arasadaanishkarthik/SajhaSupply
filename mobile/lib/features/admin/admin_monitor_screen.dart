@@ -255,7 +255,7 @@ class _AdminMonitorScreenState extends ConsumerState<AdminMonitorScreen> {
                                   margin: const EdgeInsets.only(bottom: 8),
                                   child: ListTile(
                                     title: Text(
-                                      '${d['reason']}',
+                                      '${d['subject'] ?? d['reason'] ?? ''}',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -596,7 +596,8 @@ class _AdminMonitorScreenState extends ConsumerState<AdminMonitorScreen> {
             ),
             data: (report) {
               final logsAsync = ref.watch(adminAuditLogsProvider);
-              final topCats = (report['categoryDemand'] as List? ?? const []);
+              final topCats =
+                  (report['categoryBreakdown'] as List? ?? const []);
 
               return ListView(
                 padding: const EdgeInsets.all(16),
@@ -616,11 +617,11 @@ class _AdminMonitorScreenState extends ConsumerState<AdminMonitorScreen> {
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
                           title: Text(
-                            '${c['_id'] ?? 'General'}',
+                            '${c['category'] ?? 'General'}',
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           trailing: Text(
-                            '₹${c['revenue'] ?? 0}',
+                            '${c['count'] ?? 0} products · ${c['stock'] ?? 0} units',
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               color: SajhaColors.forest,

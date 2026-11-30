@@ -4,6 +4,7 @@ import { apiRequest, LOCAL_DEMO_USER_KEY, onAuthExpired } from '../lib/api';
 import { getAuthRedirectUrl, supabase } from '../lib/supabase';
 import { users as localDemoUsers } from '../data/users';
 import i18n, { setAppLanguage } from '../i18n';
+import { dashboardBaseForRole, normalizeRole } from '../lib/roles';
 
 const AuthContext = createContext(null);
 const USER_CACHE_KEY = 'sajha_user';
@@ -13,13 +14,14 @@ const OAUTH_PROGRESS_KEY = 'sajha_oauth_in_progress';
 export function getPostAuthRoute(user) {
   if (!user) return '/login';
   if (user.isLocalDemo) {
-    return `/dashboard/${user.role || 'shopkeeper'}/overview`;
+    return `${dashboardBaseForRole(user.role)}/overview`;
   }
   if (!user.profileCompleted || !user.role) {
     return '/complete-profile';
   }
+  const canonical = normalizeRole(user.canonicalRole || user.role);
   if (
-    user.role === 'supplier' &&
+    canonical === 'producer' &&
     (user.accountStatus === 'pending' ||
       user.accountStatus === 'pending_verification' ||
       user.accountStatus === 'rejected' ||
@@ -27,7 +29,7 @@ export function getPostAuthRoute(user) {
   ) {
     return '/supplier/pending-verification';
   }
-  return `/dashboard/${user.role}/overview`;
+  return `${dashboardBaseForRole(canonical)}/overview`;
 }
 
 export function AuthProvider({ children }) {
@@ -60,7 +62,7 @@ export function AuthProvider({ children }) {
   const syncMongoProfile = useCallback(async (session, onboardingOverride = null) => {
     if (!session?.access_token) return null;
 
-    if (!onboardingOverride && inFlightSyncRef.current.token === session.access_token && inFlightSyncRef.current.promise) {
+    if (inFlightSyncRef.current.token === session.access_token && inFlightSyncRef.current.promise) {
       return inFlightSyncRef.current.promise;
     }
 
@@ -73,12 +75,29 @@ export function AuthProvider({ children }) {
       }
     }
 
-    const syncPayload = pending && typeof pending === 'object' ? pending : {};
-    const promise = apiRequest('/auth/sync-profile', {
-      method: 'POST',
-      tokenOverride: session.access_token,
-      body: syncPayload,
-    })
+    const pendingEmail = String(pending?.email || '').trim().toLowerCase();
+    const sessionEmail = String(session.user?.email || '').trim().toLowerCase();
+    const pendingMatchesSession = pending && typeof pending === 'object' && pending.role && pendingEmail && pendingEmail === sessionEmail;
+    if (pending && !pendingMatchesSession) {
+      localStorage.removeItem(PENDING_ONBOARDING_KEY);
+      pending = null;
+    }
+
+    const request = pendingMatchesSession
+      ? (() => {
+          const { role, ...registrationPayload } = pending;
+          return apiRequest(`/auth/register/${encodeURIComponent(role)}`, {
+            method: 'POST',
+            tokenOverride: session.access_token,
+            body: registrationPayload,
+          });
+        })()
+      : apiRequest('/auth/sync-profile', {
+          method: 'POST',
+          tokenOverride: session.access_token,
+          body: {},
+        });
+    const promise = request
       .then((res) => {
         localStorage.removeItem(PENDING_ONBOARDING_KEY);
         const profile = { ...res.user, isLocalDemo: false };
@@ -91,9 +110,7 @@ export function AuthProvider({ children }) {
         }
       });
 
-    if (!onboardingOverride) {
-      inFlightSyncRef.current = { token: session.access_token, promise };
-    }
+    inFlightSyncRef.current = { token: session.access_token, promise };
     return promise;
   }, [persistUser]);
 
@@ -214,18 +231,29 @@ export function AuthProvider({ children }) {
   }, [refreshMe, loadSupabaseDemoAccounts, navigate, persistUser, syncMongoProfile, handleOAuthPostSyncRedirect]);
 
   // Supports Email + Password (via Supabase directly) AND Username + Password (via secure non-enumerating Express broker)
-  const login = async (identifier, password) => {
+  const login = async (identifier, password, expectedRole = null) => {
     localStorage.removeItem(LOCAL_DEMO_USER_KEY);
-    localStorage.removeItem(PENDING_ONBOARDING_KEY);
     sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
     const trimmed = String(identifier || '').trim();
+    if (!trimmed.includes('@')) {
+      localStorage.removeItem(PENDING_ONBOARDING_KEY);
+    } else {
+      try {
+        const pending = JSON.parse(localStorage.getItem(PENDING_ONBOARDING_KEY) || 'null');
+        if (String(pending?.email || '').trim().toLowerCase() !== trimmed.toLowerCase()) {
+          localStorage.removeItem(PENDING_ONBOARDING_KEY);
+        }
+      } catch {
+        localStorage.removeItem(PENDING_ONBOARDING_KEY);
+      }
+    }
 
     if (!trimmed.includes('@')) {
       try {
         const res = await apiRequest('/auth/username-login', {
           method: 'POST',
           auth: false,
-          body: { username: trimmed.toLowerCase(), password },
+          body: { username: trimmed.toLowerCase(), password, ...(expectedRole ? { role: expectedRole } : {}) },
         });
         const { session } = res;
         const { data: supaData, error: setErr } = await supabase.auth.setSession({
@@ -237,6 +265,11 @@ export function AuthProvider({ children }) {
         }
         const activeSession = supaData?.session || session;
         const user = await syncMongoProfile(activeSession);
+        if (expectedRole && user?.role !== expectedRole) {
+          await supabase.auth.signOut();
+          persistUser(null, 'none');
+          return { success: false, error: 'This account does not belong to the selected login portal.' };
+        }
         return { success: true, user };
       } catch (err) {
         return { success: false, error: err.message || 'Invalid username or password' };
@@ -252,6 +285,11 @@ export function AuthProvider({ children }) {
     }
     try {
       const user = await syncMongoProfile(data.session);
+      if (expectedRole && user?.role !== expectedRole) {
+        await supabase.auth.signOut();
+        persistUser(null, 'none');
+        return { success: false, error: 'This account does not belong to the selected login portal.' };
+      }
       return { success: true, user };
     } catch (syncErr) {
       await supabase.auth.signOut();
@@ -305,23 +343,32 @@ export function AuthProvider({ children }) {
   const register = async (payload) => {
     localStorage.removeItem(LOCAL_DEMO_USER_KEY);
     sessionStorage.removeItem(OAUTH_PROGRESS_KEY);
-    const safeRole = ['shopkeeper', 'supplier'].includes(payload.role) ? payload.role : 'shopkeeper';
+    const safeRole = ['shopkeeper', 'supplier', 'delivery'].includes(payload.role) ? payload.role : null;
     const normalizedUsername = String(payload.username || '').trim().toLowerCase();
+    const email = String(payload.email || '').trim();
+    if (!safeRole) {
+      return { success: false, error: 'Select a supported registration role.' };
+    }
+    if (!/^[a-z0-9][a-z0-9_]{2,23}$/.test(normalizedUsername)) {
+      return { success: false, error: 'Username must be 3-24 lowercase letters, numbers, or underscores.' };
+    }
+    if (!email) {
+      return { success: false, error: 'An email address is required.' };
+    }
 
-    if (normalizedUsername) {
-      const avail = await checkUsernameAvailability(normalizedUsername);
-      if (!avail.valid) {
-        return { success: false, error: avail.reason || 'Invalid username format' };
-      }
-      if (!avail.available) {
-        return { success: false, error: 'That username is already taken' };
-      }
+    const avail = await checkUsernameAvailability(normalizedUsername);
+    if (!avail.valid) {
+      return { success: false, error: avail.reason || 'Invalid username format' };
+    }
+    if (!avail.available) {
+      return { success: false, error: 'That username is already taken' };
     }
 
     const onboarding = {
-      username: normalizedUsername || undefined,
+      email: email.toLowerCase(),
+      username: normalizedUsername,
       preferredLanguage: ['en', 'te', 'hi'].includes(i18n.language) ? i18n.language : 'en',
-      name: payload.name,
+      name: String(payload.name || '').trim(),
       phone: payload.mobile || payload.phone || '',
       address: payload.address || '',
       village: payload.village || '',
@@ -329,13 +376,20 @@ export function AuthProvider({ children }) {
       state: payload.state || '',
       pinCode: payload.pinCode || '',
       shopName: payload.shopName || '',
-      company: payload.company || '',
+      shopType: payload.shopType || '',
+      companyName: payload.companyName || payload.company || '',
+      supplierType: payload.supplierType || payload.businessType || '',
+      businessAddress: payload.businessAddress || payload.address || '',
+      businessDescription: payload.businessDescription || '',
+      vehicleType: payload.vehicleType || '',
+      vehicleNumber: payload.vehicleNumber || '',
+      licenseNumber: payload.licenseNumber || '',
       role: safeRole,
     };
     localStorage.setItem(PENDING_ONBOARDING_KEY, JSON.stringify(onboarding));
 
     const { data, error } = await supabase.auth.signUp({
-      email: payload.email.trim(),
+      email,
       password: payload.password,
       options: {
         emailRedirectTo: getAuthRedirectUrl('/login'),

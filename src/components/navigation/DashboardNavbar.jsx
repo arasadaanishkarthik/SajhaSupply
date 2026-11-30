@@ -11,9 +11,13 @@ import LanguageSelector from '../common/LanguageSelector';
 
 const roleColors = {
   shopkeeper: 'bg-forest-600 text-white',
+  buyer: 'bg-forest-600 text-white',
   supplier: 'bg-forest-500 text-white',
+  producer: 'bg-forest-500 text-white',
   delivery: 'bg-amber-500 text-white',
+  moderator: 'bg-blue-600 text-white',
   admin: 'bg-gray-800 text-white',
+  super_admin: 'bg-[#17251F] text-white',
 };
 
 export default function DashboardNavbar({ tabs, basePath }) {
@@ -75,16 +79,20 @@ export default function DashboardNavbar({ tabs, basePath }) {
     toast.success(`Switched Local Demo role to ${cred.label}`);
     const paths = {
       shopkeeper: '/dashboard/shopkeeper/overview',
+      buyer: '/dashboard/buyer/overview',
       supplier: '/dashboard/supplier/overview',
+      producer: '/dashboard/producer/overview',
       delivery: '/dashboard/delivery/overview',
+      moderator: '/dashboard/moderator/overview',
       admin: '/dashboard/admin/overview',
+      super_admin: '/dashboard/super-admin/overview',
     };
-    navigate(paths[cred.role]);
+    navigate(paths[cred.role] || '/dashboard/shopkeeper/overview');
   };
 
   return (
     <div className="fixed top-0 left-0 right-0 z-50">
-      <div className="glass-nav">
+      <div className="glass-nav relative z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-15 py-3">
             <Link to="/" className="flex items-center gap-2.5 group">
@@ -135,7 +143,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
                         initial={{ opacity: 0, y: -6, scale: 0.95 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                        className="absolute right-0 mt-2 w-80 glass-card p-3 shadow-xl z-50 border border-white/80"
+                        className="absolute right-0 mt-2 w-80 bg-white rounded-2xl p-3 shadow-2xl z-50 border border-gray-200"
                       >
                         <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
                           <span className="text-xs font-bold text-[#17251F]">{t('nav.notifications')} ({unreadCount})</span>
@@ -173,7 +181,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
               {currentUser?.isLocalDemo && (
                 <div className="relative">
                   <button
-                    onClick={() => setShowRoleSwitcher(v => !v)}
+                    onClick={() => { setShowRoleSwitcher(v => !v); setShowDropdown(false); setShowNotifications(false); }}
                     className="flex items-center gap-1.5 text-xs font-semibold text-forest-700 bg-forest-50/80 hover:bg-forest-100/90 border border-forest-200/60 px-2.5 py-1.5 rounded-xl transition-all"
                     title="Switch Local Demo Role"
                   >
@@ -187,7 +195,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
                         initial={{ opacity: 0, y: -6, scale: 0.95 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                        className="absolute right-0 mt-2 w-56 glass-card p-2 shadow-xl z-50 border border-white/80 space-y-1"
+                        className="absolute right-0 mt-2 w-60 bg-white rounded-2xl p-2 shadow-2xl z-50 border border-gray-200 space-y-1 max-h-[75vh] overflow-y-auto"
                       >
                         <div className="text-[11px] font-bold text-[#64746B] px-2.5 py-1 uppercase tracking-wider">
                           Switch Local Demo Role
@@ -217,7 +225,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
 
               <div className="relative">
                 <button
-                  onClick={() => setShowDropdown(v => !v)}
+                  onClick={() => { setShowDropdown(v => !v); setShowRoleSwitcher(false); setShowNotifications(false); }}
                   className="flex items-center gap-2 p-1.5 rounded-xl hover:bg-white/60 transition-colors"
                 >
                   <div className={`w-7 h-7 ${roleColors[currentUser?.role] || 'bg-forest-600'} rounded-lg flex items-center justify-center font-bold text-xs shadow-xs`}>
@@ -232,7 +240,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
                       initial={{ opacity: 0, y: -6, scale: 0.95 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                      className="absolute right-0 mt-2 w-52 glass-card p-1.5 shadow-xl z-50 border border-white/80"
+                      className="absolute right-0 mt-2 w-56 bg-white rounded-2xl p-1.5 shadow-2xl z-50 border border-gray-200"
                     >
                       <div className="px-3 py-2 border-b border-gray-100/60">
                         <div className="text-xs font-bold text-[#17251F]">{currentUser?.name}</div>
@@ -263,9 +271,9 @@ export default function DashboardNavbar({ tabs, basePath }) {
         </div>
       </div>
 
-      <div className="glass-tabs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex overflow-x-auto scrollbar-hide py-1.5 gap-1">
+      <div className="glass-tabs relative z-10">
+        <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
+          <div className="flex items-center overflow-x-auto scrollbar-hide snap-x py-1.5 gap-1">
             {tabs.map(tab => {
               const isActive = location.pathname.includes(tab.path) ||
                 (tab.path === tabs[0].path && location.pathname === basePath);
@@ -273,7 +281,7 @@ export default function DashboardNavbar({ tabs, basePath }) {
                 <Link
                   key={tab.path}
                   to={`${basePath}/${tab.path}`}
-                  className={`group relative flex items-center gap-1.5 px-4 py-2 text-xs whitespace-nowrap transition-colors duration-200 rounded-xl ${
+                  className={`group relative shrink-0 snap-start flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs whitespace-nowrap transition-colors duration-200 rounded-xl ${
                     isActive
                       ? 'text-white font-bold'
                       : 'text-[#64746B] hover:text-[#17251F] hover:bg-white/60 font-medium'

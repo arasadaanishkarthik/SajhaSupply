@@ -23,6 +23,123 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   int _qty = 1;
   bool _qtyInitialized = false;
   bool _adding = false;
+  late Future<Product> _productFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _productFuture = _fetchProduct();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProductDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) {
+      _qty = 1;
+      _qtyInitialized = false;
+      _productFuture = _fetchProduct();
+    }
+  }
+
+  Future<Product> _fetchProduct() =>
+      ref.read(productRepositoryProvider).detail(widget.id);
+
+  void _retryProduct() {
+    setState(() => _productFuture = _fetchProduct());
+  }
+
+  Future<void> _sendEnquiry(Product p) async {
+    final priceCtrl = TextEditingController(
+      text: '${p.wholesalePrice.toInt()}',
+    );
+    final msgCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Enquire: ${p.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Requested Quantity: $_qty ${p.unit}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: priceCtrl,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'Proposed Price per ${p.unit} (₹)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: msgCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Message (optional)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Send Enquiry'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      try {
+        await ref.read(dioProvider).post(
+          '/enquiries',
+          data: {
+            'productId': p.id,
+            'requestedQuantity': _qty,
+            if (priceCtrl.text.trim().isNotEmpty)
+              'proposedPrice': double.tryParse(priceCtrl.text.trim()),
+            'message': msgCtrl.text.trim(),
+          },
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Enquiry sent to producer!')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(apiMessage(e))));
+        }
+      }
+    }
+    priceCtrl.dispose();
+    msgCtrl.dispose();
+  }
+
+  Future<void> _saveFavourite(Product p) async {
+    try {
+      await ref.read(dioProvider).post(
+        '/favourites',
+        data: {'targetType': 'product', 'targetId': p.id},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Saved to favourites!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(e))));
+      }
+    }
+  }
 
   Future<void> _writeReview(String supplierId) async {
     int rating = 5;
@@ -126,7 +243,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.navCatalog)),
       body: FutureBuilder<Product>(
-        future: ref.read(productRepositoryProvider).detail(widget.id),
+        future: _productFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
@@ -134,7 +251,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           if (snapshot.hasError) {
             return ErrorView(
               message: apiMessage(snapshot.error!),
-              onRetry: () => setState(() {}),
+              onRetry: _retryProduct,
             );
           }
           final p = snapshot.data!;
@@ -416,11 +533,33 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
               ),
               const SizedBox(height: 14),
               FilledButton.icon(
-                onPressed: p.stock <= 0 || _adding ? null : () => _addToCart(p),
+                onPressed: p.stock < _qty || _adding
+                    ? null
+                    : () => _addToCart(p),
                 icon: const Icon(Icons.add_shopping_cart_rounded),
                 label: Text(
-                  _adding ? l10n.loading : '${l10n.addToCart} ($_qty ${p.unit})',
+                  _adding
+                      ? l10n.loading
+                      : '${l10n.addToCart} ($_qty ${p.unit})',
                 ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _sendEnquiry(p),
+                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                      label: const Text('Send Enquiry'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  IconButton.outlined(
+                    tooltip: 'Save to Favourites',
+                    onPressed: () => _saveFavourite(p),
+                    icon: const Icon(Icons.favorite_border_rounded),
+                  ),
+                ],
               ),
             ],
           );

@@ -1,8 +1,10 @@
 import 'dotenv/config';
+import http from 'node:http';
 import app from './app.js';
 import { connectDatabase } from './config/db.js';
 import { expireOverdueGroupOrders } from './controllers/groupOrderController.js';
 import { getSupabaseConfig } from './services/supabaseJwt.js';
+import { initSocket } from './services/socketService.js';
 
 const port = Number(process.env.PORT) || 5000;
 const { url, issuer } = getSupabaseConfig();
@@ -15,7 +17,13 @@ try {
   process.exit(1);
 }
 
-const server = app.listen(port, () => console.log(`SajhaSupply API listening on port ${port}`));
+const server = http.createServer(app);
+const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+initSocket(server, { corsOrigins });
+server.listen(port, () => console.log(`SajhaSupply API + Socket.IO listening on port ${port}`));
 server.requestTimeout = 30000;
 server.headersTimeout = 35000;
 server.keepAliveTimeout = 65000;

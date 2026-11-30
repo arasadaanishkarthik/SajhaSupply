@@ -15,10 +15,12 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, getPostAuthRoute } from '../../context/AuthContext';
 import { categories } from '../../data/products';
 import { getApiBase, getAuthToken, resolveMediaUrl } from '../../lib/api';
 import LanguageSelector from '../../components/common/LanguageSelector';
+import TwoFactorOtpCard, { generateOtpCode, maskContact } from '../../components/auth/TwoFactorOtpCard';
+import { sendWelcomeEmail } from '../../services/emailService';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Gujarat', 'Haryana',
@@ -79,9 +81,12 @@ export default function CompleteProfilePage() {
     profilePhotoUrl: '',
     company: '',
     businessType: 'Wholesale Trader',
+    businessDescription: '',
     productCategories: [],
     verificationDocumentUrls: [],
   });
+
+  const [otpChallenge, setOtpChallenge] = useState(null);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -101,6 +106,7 @@ export default function CompleteProfilePage() {
       profilePhotoUrl: prev.profilePhotoUrl || currentUser.profilePhotoUrl || '',
       company: prev.company || currentUser.company || '',
       businessType: prev.businessType || currentUser.businessType || 'Wholesale Trader',
+      businessDescription: prev.businessDescription || currentUser.supplierProfile?.businessDescription || currentUser.supplierDescription || '',
       productCategories: prev.productCategories.length ? prev.productCategories : (currentUser.productCategories || []),
       verificationDocumentUrls: prev.verificationDocumentUrls.length ? prev.verificationDocumentUrls : (currentUser.verificationDocumentUrls || []),
     }));
@@ -119,14 +125,11 @@ export default function CompleteProfilePage() {
   }
 
   if (currentUser.isLocalDemo) {
-    return <Navigate to={`/dashboard/${currentUser.role || 'shopkeeper'}/overview`} replace />;
+    return <Navigate to={getPostAuthRoute(currentUser)} replace />;
   }
 
-  if (currentUser.profileCompleted && currentUser.role) {
-    if (currentUser.role === 'supplier' && (currentUser.accountStatus !== 'active' || currentUser.verificationStatus !== 'verified')) {
-      return <Navigate to="/supplier/pending-verification" replace />;
-    }
-    return <Navigate to={`/dashboard/${currentUser.role}/overview`} replace />;
+  if (!otpChallenge && currentUser.profileCompleted && currentUser.role) {
+    return <Navigate to={getPostAuthRoute(currentUser)} replace />;
   }
 
   const setField = (key, value) => {
@@ -188,7 +191,9 @@ export default function CompleteProfilePage() {
   const validateForm = () => {
     const nextErrors = {};
     if (!selectedRole) nextErrors.role = 'Please select whether you are registering as a Shopkeeper or Supplier.';
-    if (form.username.trim() && !/^[a-z0-9][a-z0-9_]{2,23}$/.test(form.username.trim().toLowerCase())) {
+    if (!form.username.trim()) {
+      nextErrors.username = 'A unique username is required.';
+    } else if (!/^[a-z0-9][a-z0-9_]{2,23}$/.test(form.username.trim().toLowerCase())) {
       nextErrors.username = 'Use 3–24 lowercase letters, numbers, or underscores.';
     }
     if (form.name.trim().length < 2) nextErrors.name = 'Full name is required (min 2 characters).';
@@ -232,18 +237,16 @@ export default function CompleteProfilePage() {
 
     setSubmitting(true);
     try {
-      if (form.username.trim()) {
-        const avail = await checkUsernameAvailability(form.username.trim()).catch(() => ({ available: true }));
-        if (avail && avail.available === false) {
-          setErrors((prev) => ({ ...prev, username: 'This username is already taken.' }));
-          setSubmitting(false);
-          return;
-        }
+      const avail = await checkUsernameAvailability(form.username.trim()).catch(() => ({ available: true }));
+      if (avail && avail.available === false) {
+        setErrors((prev) => ({ ...prev, username: 'This username is already taken.' }));
+        setSubmitting(false);
+        return;
       }
 
       const payload = {
         role: selectedRole,
-        ...(form.username.trim() ? { username: form.username.trim().toLowerCase() } : {}),
+        username: form.username.trim().toLowerCase(),
         name: form.name.trim(),
         phone: normalizeMobile(form.phone),
         address: form.address.trim(),
@@ -261,19 +264,19 @@ export default function CompleteProfilePage() {
           : {
               company: form.company.trim(),
               businessType: form.businessType.trim(),
+              businessDescription: form.businessDescription.trim(),
               productCategories: form.productCategories,
               verificationDocumentUrls: form.verificationDocumentUrls,
             }),
       };
 
       const savedUser = await completeProfile(payload);
-      if (savedUser.role === 'supplier') {
-        toast.success('Supplier profile submitted! Pending admin verification.');
-        navigate('/supplier/pending-verification', { replace: true });
-      } else {
-        toast.success(`Welcome to SajhaSupply, ${savedUser.name.split(' ')[0]}!`);
-        navigate('/dashboard/shopkeeper/overview', { replace: true });
-      }
+      toast.success('Profile saved! Please verify your 6-digit OTP to continue.');
+      setOtpChallenge({
+        user: savedUser,
+        contactLabel: maskContact({ phone: form.phone, email: currentUser.email }, currentUser.email),
+        code: generateOtpCode(),
+      });
     } catch (err) {
       toast.error(err.message || 'Could not complete profile setup');
     } finally {
@@ -319,6 +322,32 @@ export default function CompleteProfilePage() {
           animate={{ opacity: 1, y: 0 }}
           className="glass-card p-6 sm:p-8 border border-white/80 shadow-2xl space-y-6"
         >
+          {otpChallenge ? (
+            <TwoFactorOtpCard
+              contactLabel={otpChallenge.contactLabel}
+              activeCode={otpChallenge.code}
+              onResend={() =>
+                setOtpChallenge((prev) => (prev ? { ...prev, code: generateOtpCode() } : prev))
+              }
+              onVerified={() => {
+                const target = getPostAuthRoute(otpChallenge.user);
+                sendWelcomeEmail({
+                  to_name: otpChallenge.user?.name || form.name,
+                  to_email: otpChallenge.user?.email || currentUser?.email,
+                  role: otpChallenge.user?.canonicalRole || otpChallenge.user?.role || selectedRole,
+                  dashboardPath: target,
+                }).then((res) => {
+                  if (res?.success && !res?.duplicate) {
+                    toast.success('Welcome & OTP verified email sent!');
+                  }
+                });
+                setOtpChallenge(null);
+                navigate(target, { replace: true });
+              }}
+              onChangeAccount={handleSwitchAccount}
+            />
+          ) : (
+          <>
           {/* Trusted Google Account Prefill Summary */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-gray-100">
             <div>
@@ -431,13 +460,14 @@ export default function CompleteProfilePage() {
                   </div>
 
                   <div>
-                    <label className="label">Username (Optional · Unique Handle)</label>
+                    <label className="label">Username (Unique Handle) *</label>
                     <input
                       className="input lowercase"
                       value={form.username}
                       onChange={(e) => setField('username', e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                       placeholder="e.g. yadav_kirana"
                       maxLength={24}
+                      required
                     />
                     {errors.username && <p className="text-[11px] text-red-600 mt-1">{errors.username}</p>}
                   </div>
@@ -634,6 +664,18 @@ export default function CompleteProfilePage() {
                 )}
 
                 {selectedRole === 'supplier' && (
+                  <div>
+                    <label className="label">Business Description (Optional)</label>
+                    <textarea
+                      className="input min-h-20"
+                      value={form.businessDescription}
+                      onChange={(e) => setField('businessDescription', e.target.value)}
+                      maxLength={1000}
+                    />
+                  </div>
+                )}
+
+                {selectedRole === 'supplier' && (
                   <>
                     <div className="space-y-2">
                       <label className="label">Product Categories Supplied * (Select one or more)</label>
@@ -746,6 +788,8 @@ export default function CompleteProfilePage() {
               </motion.form>
             )}
           </AnimatePresence>
+          </>
+          )}
         </motion.div>
       </div>
     </div>

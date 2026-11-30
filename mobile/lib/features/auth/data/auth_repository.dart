@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide MultipartFile;
 
 import '../../../core/api.dart';
 import '../../../core/models.dart';
+import '../../../core/platform_repository.dart';
 import '../../../core/services/supabase_service.dart';
 
 final authRepositoryProvider = Provider(
@@ -28,6 +29,8 @@ class AuthRepository {
     Map<String, dynamic> userMap,
     String token,
   ) async {
+    PlatformRepository.isLocalDemo = false;
+    PlatformRepository.localDemoRole = 'shopkeeper';
     await tokenStorage.delete(key: 'local_demo_mode');
     await tokenStorage.write(key: 'auth_token', value: token);
     await tokenStorage.write(key: 'auth_user', value: userMap['name'] ?? '');
@@ -318,6 +321,8 @@ class AuthRepository {
     await tokenStorage.write(key: 'auth_user', value: chosen['name']);
     await tokenStorage.write(key: 'auth_role', value: chosen['role']);
     await tokenStorage.write(key: 'auth_profile', value: jsonEncode(chosen));
+    PlatformRepository.isLocalDemo = true;
+    PlatformRepository.localDemoRole = chosen['role'].toString();
     return AppUser.fromJson(chosen);
   }
 
@@ -430,6 +435,8 @@ class AuthRepository {
       } catch (_) {}
       await SupabaseService.clientOrNull?.auth.signOut().catchError((_) {});
     }
+    PlatformRepository.isLocalDemo = false;
+    PlatformRepository.localDemoRole = 'shopkeeper';
     await tokenStorage.deleteAll();
   }
 }

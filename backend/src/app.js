@@ -12,6 +12,18 @@ import notificationRoutes from './routes/notificationRoutes.js';
 import disputeRoutes from './routes/disputeRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import categoryRoutes from './routes/categoryRoutes.js';
+import reportRoutes from './routes/reportRoutes.js';
+import supportTicketRoutes from './routes/supportTicketRoutes.js';
+import enquiryRoutes from './routes/enquiryRoutes.js';
+import collectiveRoutes from './routes/collectiveRoutes.js';
+import favouriteRoutes from './routes/favouriteRoutes.js';
+import superAdminRoutes from './routes/superAdminRoutes.js';
+import userRoutes from './routes/userRoutes.js';
+import { updateContribution } from './controllers/collectiveController.js';
+import { PERMISSIONS } from './config/permissions.js';
+import { requireCompletedProfile } from './middleware/auth.js';
+import { authorize } from './middleware/roles.js';
 import { getProtectedVerificationDoc } from './controllers/authController.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errors.js';
@@ -35,11 +47,18 @@ app.use((req, res, next) => {
 
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || origins.includes(origin)) return callback(null, true);
+    // Allow requests with no origin (mobile apps, curl, Postman)
+    if (!origin) return callback(null, true);
+    if (origins.includes(origin)) return callback(null, true);
+    // Allow any localhost / 127.0.0.1 / 10.0.2.2 origin regardless of port
+    if (/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/.test(origin)) {
+      return callback(null, true);
+    }
     const err = new Error('Origin is not allowed by CORS');
     err.status = 403;
     return callback(err);
   },
+  credentials: true,
 }));
 
 app.use(express.json({
@@ -92,15 +111,36 @@ app.use(
   }),
   authRoutes,
 );
-app.use('/api/products', productRoutes);
-app.use('/api/cart', cartRoutes);
-app.use('/api/group-orders', groupOrderRoutes);
-app.use('/api/orders', orderRoutes);
-app.use('/api/deliveries', deliveryRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/disputes', disputeRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/admin', adminRoutes);
+function mountApiRoutes(prefix) {
+  app.use(`${prefix}/products`, productRoutes);
+  app.use(`${prefix}/users`, userRoutes);
+  app.use(`${prefix}/cart`, cartRoutes);
+  app.use(`${prefix}/group-orders`, groupOrderRoutes);
+  app.use(`${prefix}/orders`, orderRoutes);
+  app.use(`${prefix}/deliveries`, deliveryRoutes);
+  app.use(`${prefix}/notifications`, notificationRoutes);
+  app.use(`${prefix}/disputes`, disputeRoutes);
+  app.use(`${prefix}/payments`, paymentRoutes);
+  app.use(`${prefix}/categories`, categoryRoutes);
+  app.use(`${prefix}/reports`, reportRoutes);
+  app.use(`${prefix}/support-tickets`, supportTicketRoutes);
+  app.use(`${prefix}/enquiries`, enquiryRoutes);
+  app.use(`${prefix}/collective-requests`, collectiveRoutes);
+  app.patch(
+    `${prefix}/contributions/:id`,
+    requireAuth,
+    requireCompletedProfile,
+    authorize(PERMISSIONS.COLLECTIVE_MANAGE),
+    asyncHandler(updateContribution),
+  );
+  app.use(`${prefix}/favourites`, favouriteRoutes);
+  app.use(`${prefix}/super-admin`, superAdminRoutes);
+  app.use(`${prefix}/admin`, adminRoutes);
+}
+
+mountApiRoutes('/api');
+mountApiRoutes('/api/v1');
+app.use('/api/v1/auth', authRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

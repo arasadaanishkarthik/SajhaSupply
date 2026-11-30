@@ -11,6 +11,11 @@ import Order from '../models/Order.js';
 import Invoice from '../models/Invoice.js';
 import Delivery from '../models/Delivery.js';
 import Notification from '../models/Notification.js';
+import Dispute from '../models/Dispute.js';
+import AuditLog from '../models/AuditLog.js';
+import VillageHub from '../models/VillageHub.js';
+import Review from '../models/Review.js';
+import PaymentTransaction from '../models/PaymentTransaction.js';
 import { products as catalogSeed } from '../../../src/data/products.js';
 import { isDemoModeEnabled } from '../utils/demoConfig.js';
 
@@ -527,6 +532,127 @@ export async function seedDemoData() {
         isDemo: true,
       },
     ]);
+  }
+
+  const demoVillages = [
+    { name: 'Rampur', district: 'Sitapur', pinCode: '261001', activeShopkeepers: 18 },
+    { name: 'Shivpur', district: 'Varanasi', pinCode: '221106', activeShopkeepers: 15 },
+    { name: 'Anandpur', district: 'Lakhimpur', pinCode: '262701', activeShopkeepers: 26 },
+    { name: 'Lakshmipur', district: 'Hardoi', pinCode: '241001', activeShopkeepers: 12 },
+    { name: 'Devgaon', district: 'Barabanki', pinCode: '225001', activeShopkeepers: 17 },
+  ];
+  await VillageHub.bulkWrite(demoVillages.map((village) => ({
+    updateOne: {
+      filter: { name: village.name, district: village.district, isDemo: true },
+      update: {
+        $set: { ...village, state: 'Uttar Pradesh', collectionCenterAddress: `${village.name} Panchayat Hub`, isActive: true, isDemo: true },
+        $setOnInsert: { createdBy: userByRole.admin._id },
+      },
+      upsert: true,
+    },
+  })), { ordered: true });
+
+  if (demoProducts.length >= 3) {
+    const [oilProduct, attaProduct, saltProduct] = demoProducts;
+    const reviews = [
+      { product: oilProduct, rating: 5, comment: 'Reliable stock and consistent quality for our weekly orders.' },
+      { product: attaProduct, rating: 4, comment: 'Good wholesale value and careful packaging.' },
+      { product: saltProduct, rating: 5, comment: 'Arrived on time at the Rampur collection point.' },
+    ];
+    for (const review of reviews) {
+      const existingReview = await Review.findOne({
+        productId: review.product._id,
+        userId: demoShopkeeper._id,
+      });
+      if (existingReview && !existingReview.isDemo) continue;
+
+      await Review.findOneAndUpdate(
+        { productId: review.product._id, userId: demoShopkeeper._id, isDemo: true },
+        {
+          $set: {
+            supplierUserId: demoSupplier._id,
+            reviewerName: demoShopkeeper.name,
+            rating: review.rating,
+            comment: review.comment,
+            isDemo: true,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+    }
+
+    const deliveredOrder = await Order.findOne({ orderNumber: 'ORD-DEMO-1001', isDemo: true });
+    const activeOrder = await Order.findOne({ orderNumber: 'ORD-DEMO-1002', isDemo: true });
+    const demoOrders = [deliveredOrder, activeOrder].filter(Boolean);
+
+    for (const order of demoOrders) {
+      const isDelivered = order.orderNumber === 'ORD-DEMO-1001';
+      await PaymentTransaction.findOneAndUpdate(
+        { orderId: order._id, userId: demoShopkeeper._id, isDemo: true },
+        {
+          $set: {
+            supplierUserId: demoSupplier._id,
+            amount: order.totalAmount,
+            currency: 'INR',
+            status: isDelivered ? 'paid' : 'created',
+            metadata: { demoReference: isDelivered ? 'PAY-DEMO-1001' : 'PAY-DEMO-1002' },
+            isDemo: true,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+    }
+
+    const disputeFixtures = [
+      {
+        order: activeOrder,
+        subject: 'Delivery status follow-up',
+        description: 'The order is assigned for delivery. Please confirm the estimated arrival at the Rampur shop.',
+        status: 'open',
+      },
+      {
+        order: deliveredOrder,
+        subject: 'Invoice clarification',
+        description: 'Please confirm the wholesale savings shown on the completed collective order invoice.',
+        status: 'in_review',
+      },
+    ];
+    for (const fixture of disputeFixtures) {
+      if (!fixture.order) continue;
+      await Dispute.findOneAndUpdate(
+        { userId: demoShopkeeper._id, orderId: fixture.order._id, subject: fixture.subject, isDemo: true },
+        {
+          $set: {
+            userName: demoShopkeeper.name,
+            userRole: 'shopkeeper',
+            description: fixture.description,
+            status: fixture.status,
+            isDemo: true,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+    }
+
+    const auditFixtures = [
+      { action: 'DEMO_ORDER_DELIVERED', targetType: 'order', targetId: deliveredOrder?._id },
+      { action: 'DEMO_DELIVERY_ASSIGNED', targetType: 'order', targetId: activeOrder?._id },
+    ].filter((fixture) => fixture.targetId);
+    for (const fixture of auditFixtures) {
+      await AuditLog.findOneAndUpdate(
+        { action: fixture.action, targetType: fixture.targetType, targetId: fixture.targetId.toString(), isDemo: true },
+        {
+          $set: {
+            actorId: userByRole.admin._id,
+            actorName: userByRole.admin.name,
+            actorRole: 'admin',
+            details: { source: 'repeatable demo seed' },
+            isDemo: true,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+    }
   }
 
   return { users: userByRole, products: demoProducts };

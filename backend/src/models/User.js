@@ -1,9 +1,42 @@
 import mongoose from 'mongoose';
+import { ALL_SUPPORTED_ROLES, normalizeRole } from '../config/permissions.js';
 
 const pushTokenSchema = new mongoose.Schema({
   token: { type: String, required: true, trim: true },
   platform: { type: String, enum: ['android', 'ios', 'web'], default: 'android' },
   updatedAt: { type: Date, default: Date.now },
+}, { _id: false });
+
+const businessProfileSchema = new mongoose.Schema({
+  buyerType: { type: String, enum: ['individual', 'shopkeeper', 'wholesaler', 'business'] },
+  shopName: { type: String, trim: true, maxlength: 120 },
+  shopType: { type: String, trim: true, maxlength: 80 },
+  preferredLocation: { type: String, trim: true, maxlength: 120 },
+  village: { type: String, trim: true, maxlength: 100 },
+  district: { type: String, trim: true, maxlength: 100 },
+  state: { type: String, trim: true, maxlength: 100 },
+  pinCode: { type: String, trim: true, maxlength: 6 },
+}, { _id: false });
+
+const supplierProfileSchema = new mongoose.Schema({
+  companyName: { type: String, trim: true, maxlength: 120 },
+  supplierType: { type: String, trim: true, maxlength: 80 },
+  businessAddress: { type: String, trim: true, maxlength: 300 },
+  village: { type: String, trim: true, maxlength: 100 },
+  district: { type: String, trim: true, maxlength: 100 },
+  state: { type: String, trim: true, maxlength: 100 },
+  pinCode: { type: String, trim: true, maxlength: 6 },
+  businessDescription: { type: String, trim: true, maxlength: 1000 },
+}, { _id: false });
+
+const deliveryProfileSchema = new mongoose.Schema({
+  vehicleType: { type: String, trim: true, maxlength: 80 },
+  vehicleNumber: { type: String, trim: true, uppercase: true, maxlength: 30 },
+  licenseNumber: { type: String, trim: true, uppercase: true, maxlength: 40 },
+  village: { type: String, trim: true, maxlength: 100 },
+  district: { type: String, trim: true, maxlength: 100 },
+  state: { type: String, trim: true, maxlength: 100 },
+  pinCode: { type: String, trim: true, maxlength: 6 },
 }, { _id: false });
 
 const userSchema = new mongoose.Schema({
@@ -18,7 +51,7 @@ const userSchema = new mongoose.Schema({
   village: { type: String, trim: true, default: '' },
   district: { type: String, trim: true, default: '' },
   state: { type: String, trim: true, default: '' },
-  role: { type: String, enum: ['shopkeeper', 'supplier', 'delivery', 'admin', null], default: null, index: true },
+  role: { type: String, enum: [...ALL_SUPPORTED_ROLES, null], default: null, index: true },
   profileCompleted: { type: Boolean },
   accountStatus: {
     type: String,
@@ -30,6 +63,9 @@ const userSchema = new mongoose.Schema({
   // Role-specific business/operator metadata
   address: { type: String, trim: true, default: '' },
   pinCode: { type: String, trim: true, default: '' },
+  businessProfile: { type: businessProfileSchema, default: undefined },
+  supplierProfile: { type: supplierProfileSchema, default: undefined },
+  deliveryProfile: { type: deliveryProfileSchema, default: undefined },
   shopName: { type: String, trim: true, default: '' },
   shopType: { type: String, trim: true, default: '' },
   company: { type: String, trim: true, default: '' },
@@ -52,10 +88,13 @@ const userSchema = new mongoose.Schema({
   isEmailVerified: { type: Boolean, default: false },
   emailVerificationTokenHash: { type: String, select: false },
   emailVerificationExpiresAt: { type: Date, select: false },
-  verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected'], default: 'verified' },
+  verificationStatus: { type: String, enum: ['pending', 'verified', 'changes_requested', 'rejected'], default: 'verified' },
+  verificationNote: { type: String, trim: true, default: '', maxlength: 1000 },
   isSuspended: { type: Boolean, default: false, index: true },
   suspensionReason: { type: String, trim: true, default: '' },
   tokenVersion: { type: Number, default: 0 },
+  customPermissions: { type: [String], default: [] },
+  revokedPermissions: { type: [String], default: [] },
 
   // Demo isolation flags
   isDemo: { type: Boolean, default: false, index: true },
@@ -76,6 +115,10 @@ const userSchema = new mongoose.Schema({
   passwordResetTokenHash: { type: String, select: false },
   passwordResetExpiresAt: { type: Date, select: false },
 }, { timestamps: true });
+
+userSchema.virtual('canonicalRole').get(function getCanonicalRole() {
+  return normalizeRole(this.role);
+});
 
 userSchema.index({ role: 1, verificationStatus: 1, isSuspended: 1, isDemo: 1 });
 

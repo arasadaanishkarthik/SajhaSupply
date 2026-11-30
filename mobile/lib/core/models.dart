@@ -63,6 +63,8 @@ class Product {
     this.supplierName = 'Verified Supplier',
     this.supplierId = '',
     this.supplierVillage = '',
+    this.location = '',
+    this.serviceVillages = const [],
     this.supplierRating = 0,
     this.description = '',
     this.image = '',
@@ -82,6 +84,8 @@ class Product {
   final String supplierName;
   final String supplierId;
   final String supplierVillage;
+  final String location;
+  final List<String> serviceVillages;
   final double supplierRating;
   final String description;
   final String image;
@@ -133,6 +137,10 @@ class Product {
       supplierVillage: supplier is Map
           ? (supplier['village'] ?? '').toString()
           : '',
+      location: (j['location'] ?? '').toString(),
+      serviceVillages: (j['serviceVillages'] as List? ?? const [])
+          .map((village) => village.toString())
+          .toList(),
       supplierRating: supplier is Map
           ? (supplier['rating'] as num?)?.toDouble() ?? 0
           : 0,

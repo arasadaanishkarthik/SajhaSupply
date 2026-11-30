@@ -51,8 +51,8 @@ export default function SKOverview() {
     } else {
       const error = orderResult.status === 'rejected' ? orderResult.reason : null;
       errors.push(error?.message || 'Orders could not be loaded.');
-      setOrderSource('unavailable');
-      setOrders([]);
+      setOrderSource('sample');
+      setOrders(demoOrders.slice(0, 5));
     }
 
     if (groupResult.status === 'fulfilled' && Array.isArray(groupResult.value)) {
@@ -61,8 +61,8 @@ export default function SKOverview() {
     } else {
       const error = groupResult.status === 'rejected' ? groupResult.reason : null;
       errors.push(error?.message || 'Collective orders could not be loaded.');
-      setGroupSource('unavailable');
-      setGroups([]);
+      setGroupSource('sample');
+      setGroups(demoGroupOrders.filter((g) => g.status === 'active').slice(0, 3));
     }
 
     setApiError(errors.join(' '));

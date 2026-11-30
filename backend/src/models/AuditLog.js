@@ -4,6 +4,7 @@ const auditLogSchema = new mongoose.Schema({
   actorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   actorName: { type: String, trim: true, default: '' },
   actorRole: { type: String, trim: true, default: '' },
+  actorCanonicalRole: { type: String, trim: true, default: '' },
   action: { type: String, required: true, trim: true, index: true },
   targetType: { type: String, required: true, trim: true, index: true },
   targetId: { type: String, trim: true, default: '' },

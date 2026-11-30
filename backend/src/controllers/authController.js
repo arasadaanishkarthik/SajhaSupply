@@ -1,13 +1,18 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import RevokedToken from '../models/RevokedToken.js';
 import { isDemoModeEnabled } from '../utils/demoConfig.js';
 import { getUploadRoot, storageService } from '../services/storageService.js';
 import { getSupabaseConfig } from '../services/supabaseJwt.js';
+import { signLocalUserToken } from '../middleware/auth.js';
 import { assertValidUploadedBuffer } from '../middleware/upload.js';
 import { recordAudit } from '../services/auditService.js';
 import { isUserProfileComplete } from '../utils/userStatus.js';
+import { CANONICAL_ROLES, getEffectivePermissions, normalizeRole } from '../config/permissions.js';
+
+const ADMIN_EMAILS = new Set(['noreplys.sajhasupply@gmail.com']);
 
 const DEMO_ACCOUNT_META = [
   { role: 'shopkeeper', label: 'Supabase Shopkeeper Demo', shortLabel: 'Shopkeeper', email: 'shopkeeper@sajhasupply.demo', icon: '🏪' },
@@ -16,7 +21,8 @@ const DEMO_ACCOUNT_META = [
   { role: 'admin', label: 'Supabase Admin Demo', shortLabel: 'Admin', email: 'admin@sajhasupply.demo', icon: '⚙️' },
 ];
 
-const PUBLIC_SELF_ROLES = new Set(['shopkeeper', 'supplier']);
+const PUBLIC_SELF_ROLES = new Set(['shopkeeper', 'supplier', 'buyer', 'producer']);
+const PUBLIC_REGISTRATION_ROLES = new Set(['shopkeeper', 'supplier', 'buyer', 'producer', 'delivery']);
 const ALLOWED_LANGUAGES = new Set(['en', 'te', 'hi']);
 const USERNAME_REGEX = /^[a-z0-9][a-z0-9_]{2,23}$/;
 const PIN_CODE_REGEX = /^[1-9]\d{5}$/;
@@ -129,10 +135,15 @@ export function publicUser(user) {
     state: user.state || '',
     pinCode: user.pinCode || '',
     role: user.role || null,
+    canonicalRole: normalizeRole(user.role),
+    permissions: getEffectivePermissions(user),
     profileCompleted: completed,
     accountStatus: user.accountStatus || (user.isSuspended ? 'suspended' : 'active'),
     shopName: user.shopName || '',
     shopType: user.shopType || '',
+    ...(user.businessProfile ? { businessProfile: user.businessProfile.toObject?.() || user.businessProfile } : {}),
+    ...(user.supplierProfile ? { supplierProfile: user.supplierProfile.toObject?.() || user.supplierProfile } : {}),
+    ...(user.deliveryProfile ? { deliveryProfile: user.deliveryProfile.toObject?.() || user.deliveryProfile } : {}),
     company: user.company || '',
     businessType: user.businessType || '',
     gstNumber: user.gstNumber || '',
@@ -175,10 +186,10 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
     return { errorStatus: 400, errorMessage: 'Verified Supabase token must include an email address' };
   }
 
-  if (requestedRole === 'admin' || requestedRole === 'delivery') {
+  if (['admin', 'super_admin', 'moderator', 'delivery'].includes(requestedRole)) {
     return {
       errorStatus: 403,
-      errorMessage: 'Public self-registration is restricted to Shopkeeper and Supplier roles.',
+      errorMessage: 'Public self-registration is restricted to Buyer/Shopkeeper and Producer/Supplier roles.',
     };
   }
 
@@ -209,6 +220,14 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
       user.preferredLanguage = body.preferredLanguage;
     }
     await user.save();
+    // Admin email auto-assignment for existing-by-sub user
+    if (ADMIN_EMAILS.has((email || '').toLowerCase())) {
+      user.role = 'admin';
+      user.profileCompleted = true;
+      user.accountStatus = 'active';
+      user.isVerified = true;
+      await user.save();
+    }
     return { user, created: false, linkedLegacy: false };
   }
 
@@ -251,6 +270,14 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
       if (!taken) existingByEmail.username = normalized;
     }
     await existingByEmail.save();
+    // Admin email auto-assignment for legacy-linked user
+    if (ADMIN_EMAILS.has((email || '').toLowerCase())) {
+      existingByEmail.role = 'admin';
+      existingByEmail.profileCompleted = true;
+      existingByEmail.accountStatus = 'active';
+      existingByEmail.isVerified = true;
+      await existingByEmail.save();
+    }
     return { user: existingByEmail, created: false, linkedLegacy: true };
   }
 
@@ -316,6 +343,14 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
 
   try {
     user = await User.create(payload);
+    // Admin email gets admin role regardless of what was submitted
+    if (ADMIN_EMAILS.has((email || '').toLowerCase())) {
+      user.role = 'admin';
+      user.profileCompleted = true;
+      user.accountStatus = 'active';
+      user.isVerified = true;
+      await user.save();
+    }
     return { user, created: true, linkedLegacy: false };
   } catch (err) {
     if (err?.code === 11000) {
@@ -388,21 +423,41 @@ async function authenticateWithSupabasePassword(email, password) {
 }
 
 export async function loginWithUsername(req, res) {
-  const username = normalizeUsername(req.body?.username);
+  const rawIdentifier = String(req.body?.identifier || req.body?.username || req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
+  const expectedRole = String(req.body?.role || '').trim();
 
-  if (!isValidUsername(username) || !password) {
+  if (!rawIdentifier || !password) {
     return res.status(401).json({ success: false, message: 'Invalid username or password' });
   }
 
-  const user = await User.findOne({ username });
-  // Never reveal whether the username exists before verifying credentials
+  let user = null;
+  if (rawIdentifier.includes('@')) {
+    user = await User.findOne({ email: rawIdentifier });
+  } else {
+    const username = normalizeUsername(rawIdentifier);
+    if (!isValidUsername(username)) {
+      return res.status(401).json({ success: false, message: 'Invalid username or password' });
+    }
+    user = await User.findOne({ username });
+  }
+
+  // Never reveal whether the account exists before verifying credentials
   if (!user || !user.email) {
     return res.status(401).json({ success: false, message: 'Invalid username or password' });
   }
 
-  const session = await authenticateWithSupabasePassword(user.email, password);
-  if (!session) {
+  let passwordMatched = false;
+  if (user.passwordHash) {
+    passwordMatched = await bcrypt.compare(password, user.passwordHash);
+  }
+
+  let session = null;
+  if (!passwordMatched) {
+    session = await authenticateWithSupabasePassword(user.email, password);
+  }
+
+  if (!passwordMatched && !session) {
     return res.status(401).json({ success: false, message: 'Invalid username or password' });
   }
 
@@ -413,12 +468,309 @@ export async function loginWithUsername(req, res) {
       message: user.suspensionReason || 'Your account has been suspended or disabled.',
     });
   }
+  if (expectedRole && user.role !== expectedRole) {
+    return res.status(403).json({
+      success: false,
+      code: 'ROLE_MISMATCH',
+      message: 'This account does not belong to the selected login portal.',
+    });
+  }
+
+  const token = session?.access_token ? null : signLocalUserToken(user);
 
   return res.json({
     success: true,
-    message: 'Authenticated via username',
+    message: rawIdentifier.includes('@') ? 'Authenticated via email' : 'Authenticated via username',
     data: {
-      session,
+      ...(session ? { session } : {}),
+      ...(token ? { token } : {}),
+      user: publicUser(user),
+    },
+  });
+}
+
+function getRegistrationProfile(role, body) {
+  const canonicalRole = normalizeRole(role);
+  const value = (key, fallback = '') => String(body?.[key] ?? fallback).trim();
+  const village = value('village');
+  const district = value('district');
+  const state = value('state');
+  const pinCode = value('pinCode');
+  if (village.length < 2 || district.length < 2 || state.length < 2 || !PIN_CODE_REGEX.test(pinCode)) {
+    return { error: 'Village, district, state, and a valid 6-digit PIN code are required.' };
+  }
+
+  if (canonicalRole === CANONICAL_ROLES.BUYER) {
+    const shopName = value('shopName');
+    const shopType = value('shopType');
+    if (shopName.length < 2 || shopType.length < 2) {
+      return { error: 'Shop name and shop type are required.' };
+    }
+    return {
+      profile: { shopName: shopName.slice(0, 120), shopType: shopType.slice(0, 80), village, district, state, pinCode },
+    };
+  }
+
+  if (canonicalRole === CANONICAL_ROLES.PRODUCER) {
+    const companyName = value('companyName', body?.company);
+    const supplierType = value('supplierType', body?.businessType);
+    const businessAddress = value('businessAddress', body?.address);
+    const businessDescription = value('businessDescription', body?.supplierDescription);
+    if (companyName.length < 2 || supplierType.length < 2 || businessAddress.length < 5) {
+      return { error: 'Company name, supplier type, and business address are required.' };
+    }
+    return {
+      profile: {
+        companyName: companyName.slice(0, 120),
+        supplierType: supplierType.slice(0, 80),
+        businessAddress: businessAddress.slice(0, 300),
+        village,
+        district,
+        state,
+        pinCode,
+        businessDescription: businessDescription.slice(0, 1000),
+      },
+    };
+  }
+
+  const vehicleType = value('vehicleType');
+  const vehicleNumber = value('vehicleNumber');
+  const licenseNumber = value('licenseNumber');
+  if (!vehicleType || !vehicleNumber || !licenseNumber) {
+    return { error: 'Vehicle type, vehicle number, and driving license number are required.' };
+  }
+  return {
+    profile: {
+      vehicleType: vehicleType.slice(0, 80),
+      vehicleNumber: vehicleNumber.slice(0, 30).toUpperCase(),
+      licenseNumber: licenseNumber.slice(0, 40).toUpperCase(),
+      village,
+      district,
+      state,
+      pinCode,
+    },
+  };
+}
+
+function applyRoleProfileToUser(user, role, profile) {
+  const canonicalRole = normalizeRole(role);
+  user.businessProfile = undefined;
+  user.supplierProfile = undefined;
+  user.deliveryProfile = undefined;
+
+  if (canonicalRole === CANONICAL_ROLES.BUYER) {
+    user.businessProfile = profile;
+    user.shopName = profile.shopName;
+    user.shopType = profile.shopType;
+  } else if (canonicalRole === CANONICAL_ROLES.PRODUCER) {
+    user.supplierProfile = profile;
+    user.company = profile.companyName;
+    user.businessType = profile.supplierType;
+    user.address = profile.businessAddress;
+    user.supplierDescription = profile.businessDescription;
+  } else {
+    user.deliveryProfile = profile;
+    user.vehicleType = profile.vehicleType;
+    user.vehicleNumber = profile.vehicleNumber;
+    user.licenseNumber = profile.licenseNumber;
+  }
+}
+
+export async function registerRoleProfile(req, res) {
+  const role = String(req.registrationRole || req.params.role || '').trim();
+  if (!PUBLIC_REGISTRATION_ROLES.has(role)) {
+    return res.status(404).json({ success: false, message: 'Registration role is not available.' });
+  }
+  if (req.body?.role && req.body.role !== role) {
+    return res.status(400).json({ success: false, code: 'ROLE_MISMATCH', message: 'The registration role does not match this endpoint.' });
+  }
+
+  const claims = req.supabaseClaims;
+  const email = String(claims.email || '').trim().toLowerCase();
+  const submittedEmail = String(req.body?.email || '').trim().toLowerCase();
+  const name = String(req.body?.name || '').trim();
+  const phone = String(req.body?.phone || req.body?.mobile || '').trim();
+  const username = normalizeUsername(req.body?.username);
+  if (!email || name.length < 2 || name.length > 100 || !isValidIndianMobile(phone) || !isValidUsername(username)) {
+    return res.status(400).json({
+      success: false,
+      message: 'A valid account email, username, full name, and Indian mobile number are required.',
+    });
+  }
+  if (submittedEmail && submittedEmail !== email) {
+    return res.status(403).json({ success: false, code: 'EMAIL_MISMATCH', message: 'Registration email must match the authenticated account.' });
+  }
+  const resultProfile = getRegistrationProfile(role, req.body || {});
+  if (resultProfile.error) {
+    return res.status(400).json({ success: false, message: resultProfile.error });
+  }
+
+  let result;
+  try {
+    result = await resolveOrCreateUserFromSupabase(claims, {
+      body: { username, name, preferredLanguage: req.body?.preferredLanguage },
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ success: false, message: 'That email or username is already registered.' });
+    }
+    throw err;
+  }
+  if (result.errorStatus) {
+    return res.status(result.errorStatus).json({
+      success: false,
+      ...(result.errorCode ? { code: result.errorCode } : {}),
+      message: result.errorMessage,
+    });
+  }
+
+  const user = result.user;
+  if (user.role && user.role !== role) {
+    return res.status(409).json({ success: false, code: 'ROLE_IMMUTABLE', message: 'This account is already registered with a different role.' });
+  }
+  if (user.role === role && isUserProfileComplete(user)) {
+    return res.json({ success: true, message: 'Profile already registered.', data: { user: publicUser(user) } });
+  }
+
+  try {
+    user.username = await ensureUniqueUsername(username, user._id);
+  } catch (err) {
+    return res.status(err.status || 400).json({ success: false, message: err.message });
+  }
+  user.name = name.slice(0, 100);
+  user.phone = normalizeIndianMobile(phone);
+  user.village = resultProfile.profile.village;
+  user.district = resultProfile.profile.district;
+  user.state = resultProfile.profile.state;
+  user.pinCode = resultProfile.profile.pinCode;
+  user.location = [user.village, user.district, user.state].join(', ');
+  user.profileCompleted = true;
+  user.isEmailVerified = Boolean(claims.emailVerified);
+  user.role = role;
+  user.accountStatus = role === 'shopkeeper' ? 'active' : 'pending';
+  user.verificationStatus = role === 'shopkeeper' ? 'verified' : 'pending';
+  user.address = String(req.body?.address || '').trim().slice(0, 300);
+  applyRoleProfileToUser(user, role, resultProfile.profile);
+
+  try {
+    await user.save();
+  } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ success: false, message: 'That email or username is already registered.' });
+    }
+    throw err;
+  }
+  if (user.username) await syncUsernameToSupabaseAdmin(user.supabaseUserId, user.username);
+  await recordAudit({
+    actor: user,
+    action: 'ROLE_PROFILE_REGISTERED',
+    targetType: 'user',
+    targetId: user._id,
+    details: { role, accountStatus: user.accountStatus },
+  });
+
+  return res.status(201).json({
+    success: true,
+    message: role === 'shopkeeper' ? 'Shopkeeper profile registered.' : 'Registration submitted for verification.',
+    data: { user: publicUser(user) },
+  });
+}
+
+export async function registerLocalAccount(req, res) {
+  const role = String(req.body?.role || '').trim();
+  if (!PUBLIC_REGISTRATION_ROLES.has(role)) {
+    return res.status(400).json({ success: false, message: 'Registration role is not available.' });
+  }
+
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const name = String(req.body?.name || '').trim();
+  const phone = String(req.body?.phone || req.body?.mobile || '').trim();
+  const username = normalizeUsername(req.body?.username);
+  const supabaseUserId = String(req.body?.supabaseUserId || '').trim() || undefined;
+  const preferredLanguage = ALLOWED_LANGUAGES.has(req.body?.preferredLanguage)
+    ? req.body.preferredLanguage
+    : 'en';
+
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ success: false, message: 'A valid email address is required.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
+  }
+  if (name.length < 2 || name.length > 100 || !isValidIndianMobile(phone) || !isValidUsername(username)) {
+    return res.status(400).json({
+      success: false,
+      message: 'A valid username, full name, and 10-digit Indian mobile number are required.',
+    });
+  }
+
+  const resultProfile = getRegistrationProfile(role, req.body || {});
+  if (resultProfile.error) {
+    return res.status(400).json({ success: false, message: resultProfile.error });
+  }
+
+  const existing = await User.findOne({ $or: [{ email }, { username }] });
+  if (existing) {
+    return res.status(409).json({
+      success: false,
+      message: existing.email === email
+        ? 'An account with this email already exists.'
+        : 'That username is already taken.',
+    });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const canonicalRole = normalizeRole(role);
+  const isBuyer = canonicalRole === CANONICAL_ROLES.BUYER;
+
+  const user = new User({
+    ...(supabaseUserId ? { supabaseUserId } : {}),
+    email,
+    username,
+    name: name.slice(0, 100),
+    phone: normalizeIndianMobile(phone),
+    passwordHash,
+    role,
+    preferredLanguage,
+    village: resultProfile.profile.village,
+    district: resultProfile.profile.district,
+    state: resultProfile.profile.state,
+    pinCode: resultProfile.profile.pinCode,
+    location: [resultProfile.profile.village, resultProfile.profile.district, resultProfile.profile.state].join(', '),
+    address: String(req.body?.address || '').trim().slice(0, 300),
+    profileCompleted: true,
+    isEmailVerified: Boolean(req.body?.isEmailVerified),
+    accountStatus: isBuyer ? 'active' : 'pending',
+    verificationStatus: isBuyer ? 'verified' : 'pending',
+  });
+
+  applyRoleProfileToUser(user, role, resultProfile.profile);
+
+  try {
+    await user.save();
+  } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ success: false, message: 'That email or username is already registered.' });
+    }
+    throw err;
+  }
+
+  await recordAudit({
+    actor: user,
+    action: 'LOCAL_ACCOUNT_REGISTERED',
+    targetType: 'user',
+    targetId: user._id,
+    details: { role, accountStatus: user.accountStatus },
+  });
+
+  const token = signLocalUserToken(user);
+
+  return res.status(201).json({
+    success: true,
+    message: isBuyer ? 'Account registered successfully.' : 'Registration submitted for verification.',
+    data: {
+      token,
       user: publicUser(user),
     },
   });
@@ -426,8 +778,16 @@ export async function loginWithUsername(req, res) {
 
 export async function syncProfile(req, res) {
   const requestedRole = req.body?.role ?? null;
+  if (requestedRole) {
+    const isPrivileged = ['admin', 'super_admin', 'moderator'].includes(requestedRole);
+    return res.status(isPrivileged ? 403 : 400).json({
+      success: false,
+      message: isPrivileged
+        ? 'Admin accounts cannot be registered publicly.'
+        : 'Use the role-specific registration endpoint to submit a public profile.',
+    });
+  }
   const result = await resolveOrCreateUserFromSupabase(req.supabaseClaims, {
-    requestedRole,
     body: req.body || {},
   });
 
@@ -459,18 +819,18 @@ export async function completeProfile(req, res) {
   const claims = req.supabaseClaims;
   const requestedRole = String(req.body?.role || '').trim();
 
-  if (requestedRole === 'admin' || requestedRole === 'delivery') {
+  if (['admin', 'super_admin', 'moderator', 'delivery'].includes(requestedRole)) {
     return res.status(403).json({
       success: false,
       code: 'INVALID_ROLE_SELECTION',
-      message: 'Public onboarding only permits Shopkeeper or Supplier role selection.',
+      message: 'Public onboarding only permits Buyer/Shopkeeper or Producer/Supplier role selection.',
     });
   }
   if (!PUBLIC_SELF_ROLES.has(requestedRole)) {
     return res.status(400).json({
       success: false,
       code: 'INVALID_ROLE_SELECTION',
-      message: 'Please select either Shopkeeper or Supplier role.',
+      message: 'Please select either Buyer/Shopkeeper or Producer/Supplier role.',
     });
   }
 
@@ -493,8 +853,13 @@ export async function completeProfile(req, res) {
   }
 
   const rawUsername = req.body?.username ?? claims.userMetadata?.username;
-  if (rawUsername !== undefined && String(rawUsername).trim() !== '') {
+  if (rawUsername === undefined || String(rawUsername).trim() === '') {
+    return res.status(400).json({ success: false, message: 'A unique username is required to complete registration.' });
+  }
+  try {
     user.username = await ensureUniqueUsername(rawUsername, user._id);
+  } catch (err) {
+    return res.status(err.status || 400).json({ success: false, message: err.message });
   }
 
   const preferredLanguage = req.body?.preferredLanguage;
@@ -537,7 +902,7 @@ export async function completeProfile(req, res) {
     return res.status(400).json({ success: false, message: 'Please enter a valid 15-character GSTIN or leave it blank.' });
   }
 
-  if (requestedRole === 'shopkeeper') {
+  if (normalizeRole(requestedRole) === CANONICAL_ROLES.BUYER) {
     const shopName = String(req.body?.shopName || '').trim();
     const shopType = String(req.body?.shopType || '').trim();
     if (shopName.length < 2) {
@@ -547,9 +912,19 @@ export async function completeProfile(req, res) {
       return res.status(400).json({ success: false, message: 'Shop type is required.' });
     }
 
-    user.role = 'shopkeeper';
+    user.role = requestedRole === 'buyer' ? 'buyer' : 'shopkeeper';
     user.shopName = shopName;
     user.shopType = shopType;
+    user.businessProfile = {
+      shopName,
+      shopType,
+      village,
+      district,
+      state,
+      pinCode,
+    };
+    user.supplierProfile = undefined;
+    user.deliveryProfile = undefined;
     user.accountStatus = 'active';
     user.verificationStatus = 'verified';
     user.profilePhotoUrl = profilePhotoUrl;
@@ -573,11 +948,23 @@ export async function completeProfile(req, res) {
       return res.status(400).json({ success: false, message: 'Select at least one product category supplied.' });
     }
 
-    user.role = 'supplier';
+    user.role = requestedRole === 'producer' ? 'producer' : 'supplier';
     user.company = company;
     user.businessType = businessType;
     user.productCategories = [...new Set(productCategories)];
     user.verificationDocumentUrls = verificationDocumentUrls;
+    user.supplierProfile = {
+      companyName: company,
+      supplierType: businessType,
+      businessAddress: address,
+      village,
+      district,
+      state,
+      pinCode,
+      businessDescription: String(req.body?.businessDescription || req.body?.supplierDescription || '').trim().slice(0, 1000),
+    };
+    user.businessProfile = undefined;
+    user.deliveryProfile = undefined;
     user.accountStatus = 'pending';
     user.verificationStatus = 'pending';
   }
@@ -596,7 +983,14 @@ export async function completeProfile(req, res) {
     user.isEmailVerified = true;
   }
 
-  await user.save();
+  try {
+    await user.save();
+  } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ success: false, message: 'That email or username is already registered.' });
+    }
+    throw err;
+  }
   if (user.username) {
     await syncUsernameToSupabaseAdmin(user.supabaseUserId, user.username);
   }
