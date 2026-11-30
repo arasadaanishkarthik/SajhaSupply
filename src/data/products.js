@@ -300,3 +300,36 @@ export const categories = [
   { id: 'personal-care', name: 'Personal Care', icon: '🧴' },
   { id: 'household', name: 'Household Essentials', icon: '🧹' },
 ];
+
+export const CATEGORY_ID_MAP = {
+  'rice & grains': 'rice-grains',
+  'cooking oil': 'cooking-oil',
+  pulses: 'pulses',
+  'dairy products': 'dairy',
+  dairy: 'dairy',
+  beverages: 'beverages',
+  snacks: 'snacks',
+  'personal care': 'personal-care',
+  'household essentials': 'household',
+  household: 'household',
+};
+
+export function resolveCategoryId(category = '') {
+  const key = String(category).trim().toLowerCase();
+  return CATEGORY_ID_MAP[key] || key.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rice-grains';
+}
+
+export function getDefaultProductImage(category = '', name = '') {
+  const text = `${name} ${category}`.toLowerCase();
+  if (text.includes('oil') || text.includes('ghee')) return `${baseUrl}images/products/p1-oil.jpg`;
+  if (text.includes('atta') || text.includes('flour') || text.includes('wheat')) return `${baseUrl}images/products/p2-atta.jpg`;
+  if (text.includes('salt') || text.includes('sugar') || text.includes('spice')) return `${baseUrl}images/products/p3-salt.jpg`;
+  if (text.includes('rice') || text.includes('grain')) return `${baseUrl}images/products/p4-rice.jpg`;
+  if (text.includes('dal') || text.includes('pulse')) return `${baseUrl}images/products/p5-toor-dal.jpg`;
+  if (text.includes('milk') || text.includes('butter') || text.includes('dairy')) return `${baseUrl}images/products/p6-milk.jpg`;
+  if (text.includes('biscuit') || text.includes('snack') || text.includes('noodle')) return `${baseUrl}images/products/p7-biscuits.jpg`;
+  if (text.includes('detergent') || text.includes('surf') || text.includes('household')) return `${baseUrl}images/products/p8-detergent.jpg`;
+  if (text.includes('tea') || text.includes('coffee') || text.includes('beverage')) return `${baseUrl}images/products/p9-tea.jpg`;
+  if (text.includes('toothpaste') || text.includes('soap') || text.includes('personal')) return `${baseUrl}images/products/p10-toothpaste.jpg`;
+  return `${baseUrl}images/products/p2-atta.jpg`;
+}

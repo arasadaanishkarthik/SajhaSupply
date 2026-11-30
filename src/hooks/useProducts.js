@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { products as mockProducts } from '../data/products';
+import { getDefaultProductImage, products as mockProducts, resolveCategoryId } from '../data/products';
 import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../lib/api';
 
 export const DEMO_PRODUCTS_KEY = 'sajha_demo_products_v1';
+
+const normalizeProduct = (p) => ({
+  ...p,
+  categoryId: p.categoryId || resolveCategoryId(p.category),
+  image: p.image || getDefaultProductImage(p.category, p.name),
+});
 
 export function loadDemoProducts() {
   try {
     const raw = localStorage.getItem(DEMO_PRODUCTS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(normalizeProduct);
     }
   } catch {
     // ignore storage errors
@@ -20,6 +26,7 @@ export function loadDemoProducts() {
 
 export function saveDemoProducts(list) {
   localStorage.setItem(DEMO_PRODUCTS_KEY, JSON.stringify(list));
+  window.dispatchEvent(new Event('sajha:products-updated'));
 }
 
 export function useProducts({ mine = false } = {}) {
@@ -69,9 +76,18 @@ export function useProducts({ mine = false } = {}) {
         if (params.village) qs.set('village', params.village);
         const query = qs.toString() ? `?${qs.toString()}` : '';
         const data = await apiRequest(`/products${query}`);
-        setItems(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data.map(normalizeProduct) : [];
+        const hasFilter = Boolean(
+          (params.category && params.category !== 'all') || params.search || params.village
+        );
+        if (list.length === 0 && !mine && !hasFilter) {
+          setItems(loadDemoProducts());
+          setUsingFallback(true);
+        } else {
+          setItems(list);
+          setUsingFallback(false);
+        }
         setError('');
-        setUsingFallback(false);
       } catch (err) {
         if (isApiUnavailable(err)) {
           loadLocal(params);
@@ -87,6 +103,9 @@ export function useProducts({ mine = false } = {}) {
 
   useEffect(() => {
     refresh();
+    const onUpdated = () => refresh();
+    window.addEventListener('sajha:products-updated', onUpdated);
+    return () => window.removeEventListener('sajha:products-updated', onUpdated);
   }, [refresh]);
 
   return { products: items, setProducts: setItems, loading, error, usingFallback, refresh };

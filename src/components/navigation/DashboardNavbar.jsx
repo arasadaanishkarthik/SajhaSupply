@@ -8,6 +8,7 @@ import { demoCredentials } from '../../data/users';
 import { apiRequest } from '../../lib/api';
 import { toast } from 'sonner';
 import LanguageSelector from '../common/LanguageSelector';
+import { SlideTabs } from '../ui/slide-tabs';
 
 const roleColors = {
   shopkeeper: 'bg-forest-600 text-white',
@@ -273,40 +274,33 @@ export default function DashboardNavbar({ tabs, basePath }) {
 
       <div className="glass-tabs relative z-10">
         <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
-          <div className="flex items-center overflow-x-auto scrollbar-hide snap-x py-1.5 gap-1">
-            {tabs.map(tab => {
-              const isActive = location.pathname.includes(tab.path) ||
-                (tab.path === tabs[0].path && location.pathname === basePath);
-              return (
+          <div className="overflow-x-auto scrollbar-hide snap-x py-1.5">
+            <SlideTabs
+              items={tabs.map((tab) => ({
+                id: tab.path,
+                label: tab.label,
+                icon: tab.icon,
+                href: `${basePath}/${tab.path}`,
+              }))}
+              activeIndex={Math.max(
+                0,
+                tabs.findIndex(
+                  (tab) =>
+                    location.pathname.includes(tab.path) ||
+                    (tab.path === tabs[0]?.path && location.pathname === basePath),
+                ),
+              )}
+              className="relative flex w-max items-center gap-1"
+              cursorClassName="absolute top-0 bottom-0 z-0 rounded-full bg-gradient-to-r from-forest-600 to-forest-500 shadow-sm"
+              renderLink={(item, _idx, _isHighlighted, content) => (
                 <Link
-                  key={tab.path}
-                  to={`${basePath}/${tab.path}`}
-                  className={`group relative shrink-0 snap-start flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs whitespace-nowrap transition-colors duration-200 rounded-xl ${
-                    isActive
-                      ? 'text-white font-bold'
-                      : 'text-[#64746B] hover:text-[#17251F] hover:bg-white/60 font-medium'
-                  }`}
+                  to={item.href}
+                  className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs rounded-full"
                 >
-                  {isActive && (
-                    <motion.span
-                      layoutId="activeDashboardTab"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-xl bg-gradient-to-r from-forest-600 to-forest-500 shadow-sm"
-                    />
-                  )}
-                  <span className="relative z-10 flex items-center gap-1.5">
-                    {tab.icon && (
-                      <tab.icon
-                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                          isActive ? 'scale-105' : 'group-hover:-translate-y-0.5 group-hover:scale-110'
-                        }`}
-                      />
-                    )}
-                    {tab.label}
-                  </span>
+                  {content}
                 </Link>
-              );
-            })}
+              )}
+            />
           </div>
         </div>
       </div>

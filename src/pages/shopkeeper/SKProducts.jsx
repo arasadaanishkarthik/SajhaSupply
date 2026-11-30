@@ -6,6 +6,7 @@ import { useProducts } from '../../hooks/useProducts';
 import { useCart } from '../../context/CartContext';
 import { apiRequest, resolveMediaUrl } from '../../lib/api';
 import { SearchBar, Modal } from '../../components/common/UIComponents';
+import { Tabs08 } from '../../components/ui/tabs-08';
 import { toast } from 'sonner';
 
 export default function SKProducts() {
@@ -13,6 +14,7 @@ export default function SKProducts() {
   const [cat, setCat] = useState('all');
   const [sort, setSort] = useState('default');
   const [villageFilter, setVillageFilter] = useState('');
+  const [viewMode, setViewMode] = useState('grid');
   const [detailProduct, setDetailProduct] = useState(null);
   const [reviews, setReviews] = useState([]);
   const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
@@ -117,73 +119,174 @@ export default function SKProducts() {
         ))}
       </div>
 
-      <div className="text-xs text-[#64746B] font-medium">
-        {loading ? 'Loading live inventory...' : `${filtered.length} products available for procurement`}
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-xs text-[#64746B] font-medium">
+          {loading ? 'Loading live inventory...' : `${filtered.length} products available for procurement`}
+        </div>
+        <Tabs08 value={viewMode} onValueChange={setViewMode} />
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-        {filtered.map((p, i) => (
-          <motion.div
-            key={p.id}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.02 }}
-            whileHover={{ y: -3 }}
-            className="glass-card overflow-hidden group flex flex-col justify-between border border-white/80"
-          >
-            <div className="relative h-36 bg-gray-100/50 overflow-hidden">
+      {viewMode === 'grid' && (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {filtered.map((p, i) => (
+            <motion.div
+              key={p.id}
+              layout
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.02 }}
+              whileHover={{ y: -3 }}
+              className="glass-card overflow-hidden group flex flex-col justify-between border border-white/80"
+            >
+              <div className="relative h-36 bg-gray-100/50 overflow-hidden">
+                <img
+                  src={resolveMediaUrl(p.image)}
+                  alt={p.name}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  onError={e => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="#E8F2EA"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#174C38" font-family="sans-serif" font-size="22" font-weight="bold">${p.name.slice(0, 18)}</text></svg>`)}`;
+                  }}
+                />
+                <span className="absolute top-2 left-2 bg-white/90 backdrop-blur-sm text-forest-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-white/80">
+                  MOQ: {p.minBulkQty}
+                </span>
+              </div>
+
+              <div className="p-3.5 flex flex-col justify-between flex-1">
+                <div>
+                  <div className="text-[11px] text-[#64746B] mb-0.5">{p.category}</div>
+                  <div className="font-bold text-[#17251F] text-sm leading-snug line-clamp-1">{p.name}</div>
+                  <div className="text-xs text-[#64746B] mb-2">{p.variant} · {p.supplier}</div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <div className="text-xs text-gray-400 line-through">₹{p.unitPrice}</div>
+                      <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-forest-600">bulk</span></div>
+                    </div>
+                    <div className="text-[11px] font-bold text-amber-600 bg-amber-50/80 px-2 py-0.5 rounded-md border border-amber-100">
+                      Save ₹{Math.max(0, p.unitPrice - p.bulkPrice)}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => handleAdd(p)}
+                      className="btn-primary flex-1 flex items-center justify-center gap-1 py-2 text-xs shadow-xs"
+                    >
+                      <ShoppingCart className="w-3 h-3" /> Add
+                    </button>
+                    <button
+                      onClick={() => openDetails(p)}
+                      className="p-2 bg-white/70 hover:bg-white rounded-xl border border-white/80 text-[#64746B] hover:text-[#17251F] transition-colors"
+                      title="View details"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
+
+      {viewMode === 'list' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {filtered.map((p, i) => (
+            <motion.div
+              key={p.id}
+              layout
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: i * 0.015 }}
+              className="glass-card p-3 flex items-center gap-3.5 border border-white/80 hover:border-forest-200 transition-colors"
+            >
               <img
                 src={resolveMediaUrl(p.image)}
                 alt={p.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                className="w-24 h-24 rounded-xl object-cover shrink-0 bg-gray-100"
                 onError={e => {
                   e.currentTarget.onerror = null;
-                  e.currentTarget.src = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="#E8F2EA"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#174C38" font-family="sans-serif" font-size="22" font-weight="bold">${p.name.slice(0, 18)}</text></svg>`)}`;
+                  e.currentTarget.src = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" fill="#E8F2EA"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#174C38" font-family="sans-serif" font-size="14" font-weight="bold">${p.name.slice(0, 12)}</text></svg>`)}`;
                 }}
               />
-              <span className="absolute top-2 left-2 bg-white/90 backdrop-blur-sm text-forest-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-white/80">
-                MOQ: {p.minBulkQty}
-              </span>
-            </div>
-
-            <div className="p-3.5 flex flex-col justify-between flex-1">
-              <div>
-                <div className="text-[11px] text-[#64746B] mb-0.5">{p.category}</div>
-                <div className="font-bold text-[#17251F] text-sm leading-snug line-clamp-1">{p.name}</div>
-                <div className="text-xs text-[#64746B] mb-2">{p.variant} · {p.supplier}</div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <div>
-                    <div className="text-xs text-gray-400 line-through">₹{p.unitPrice}</div>
-                    <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-forest-600">bulk</span></div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className="text-[10px] font-semibold text-forest-700 bg-forest-50 px-2 py-0.5 rounded-full">{p.category}</span>
+                  <span className="text-[10px] font-bold text-gray-500">MOQ: {p.minBulkQty}</span>
+                </div>
+                <div className="font-bold text-[#17251F] text-sm truncate">{p.name}</div>
+                <div className="text-xs text-[#64746B] truncate">{p.variant} · {p.supplier}</div>
+                <div className="flex items-center justify-between gap-2 mt-2">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice}</span>
+                    <span className="text-xs text-gray-400 line-through">₹{p.unitPrice}</span>
+                    <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">
+                      Save ₹{Math.max(0, p.unitPrice - p.bulkPrice)}
+                    </span>
                   </div>
-                  <div className="text-[11px] font-bold text-amber-600 bg-amber-50/80 px-2 py-0.5 rounded-md border border-amber-100">
-                    Save ₹{Math.max(0, p.unitPrice - p.bulkPrice)}
+                  <div className="flex gap-1.5">
+                    <button onClick={() => handleAdd(p)} className="btn-primary px-3 py-1.5 text-xs flex items-center gap-1">
+                      <ShoppingCart className="w-3 h-3" /> Add
+                    </button>
+                    <button onClick={() => openDetails(p)} className="p-1.5 bg-white/70 hover:bg-white rounded-lg border border-gray-200 text-[#64746B]" title="View details">
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
 
+      {viewMode === 'rows' && (
+        <div className="space-y-2">
+          {filtered.map((p, i) => (
+            <motion.div
+              key={p.id}
+              layout
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.01 }}
+              className="glass-card px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 border border-white/80 hover:border-forest-200 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <img
+                  src={resolveMediaUrl(p.image)}
+                  alt={p.name}
+                  className="w-11 h-11 rounded-lg object-cover shrink-0 bg-gray-100"
+                  onError={e => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><rect width="80" height="80" fill="#E8F2EA"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#174C38" font-family="sans-serif" font-size="11" font-weight="bold">${p.name.slice(0, 8)}</text></svg>`)}`;
+                  }}
+                />
+                <div className="min-w-0">
+                  <div className="font-bold text-[#17251F] text-sm truncate">{p.name}</div>
+                  <div className="text-xs text-[#64746B] truncate">{p.variant} · {p.supplier} · MOQ {p.minBulkQty}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-4 shrink-0">
+                <div className="text-right">
+                  <div className="font-extrabold text-forest-700 text-sm">₹{p.bulkPrice} <span className="text-[10px] font-normal text-gray-500">bulk</span></div>
+                  <div className="text-[11px] text-gray-400 line-through">₹{p.unitPrice}</div>
+                </div>
                 <div className="flex gap-1.5">
-                  <button
-                    onClick={() => handleAdd(p)}
-                    className="btn-primary flex-1 flex items-center justify-center gap-1 py-2 text-xs shadow-xs"
-                  >
+                  <button onClick={() => handleAdd(p)} className="btn-primary px-3 py-1.5 text-xs flex items-center gap-1">
                     <ShoppingCart className="w-3 h-3" /> Add
                   </button>
-                  <button
-                    onClick={() => openDetails(p)}
-                    className="p-2 bg-white/70 hover:bg-white rounded-xl border border-white/80 text-[#64746B] hover:text-[#17251F] transition-colors"
-                    title="View details"
-                  >
+                  <button onClick={() => openDetails(p)} className="p-1.5 bg-white/70 hover:bg-white rounded-lg border border-gray-200 text-[#64746B]" title="View details">
                     <Eye className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
 
       <Modal isOpen={!!detailProduct} onClose={() => setDetailProduct(null)} title={detailProduct?.name}>
         {detailProduct && (

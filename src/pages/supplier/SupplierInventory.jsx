@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, Edit2, Trash2, Search, AlertTriangle, Upload } from 'lucide-react';
 import { useProducts, loadDemoProducts, saveDemoProducts } from '../../hooks/useProducts';
+import { getDefaultProductImage, resolveCategoryId } from '../../data/products';
 import { apiRequest, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
 import { Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
@@ -34,6 +35,20 @@ export default function SupplierInventory() {
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const readLocalImage = () => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setForm(prev => ({ ...prev, image: reader.result }));
+          toast.success('Image attached');
+        }
+      };
+      reader.readAsDataURL(file);
+    };
+    if (isLocalDemoActive()) {
+      readLocalImage();
+      return;
+    }
     setUploading(true);
     try {
       const fd = new FormData();
@@ -43,7 +58,11 @@ export default function SupplierInventory() {
       setForm(prev => ({ ...prev, image: res.url }));
       toast.success('Image uploaded');
     } catch (err) {
-      toast.error(err.message || 'Image upload failed');
+      if (isApiUnavailable(err)) {
+        readLocalImage();
+      } else {
+        toast.error(err.message || 'Image upload failed');
+      }
     } finally {
       setUploading(false);
     }
@@ -51,12 +70,16 @@ export default function SupplierInventory() {
 
   const saveDemoProduct = () => {
     const all = loadDemoProducts();
+    const resolvedCategoryId = resolveCategoryId(form.category);
+    const resolvedImage = form.image || getDefaultProductImage(form.category, form.name);
     if (editingItem) {
       const next = all.map(item =>
         item.id === editingItem.id
           ? {
               ...item,
               ...form,
+              categoryId: resolvedCategoryId,
+              image: resolvedImage,
               unitPrice: Number(form.unitPrice),
               bulkPrice: Number(form.bulkPrice),
               stock: Number(form.stock),
@@ -71,7 +94,7 @@ export default function SupplierInventory() {
       const newItem = {
         id: `p-${Date.now()}`,
         ...form,
-        categoryId: form.category.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        categoryId: resolvedCategoryId,
         supplier: 'ITC Foods Division',
         supplierId: 's2',
         isDemoAdded: true,
@@ -80,7 +103,7 @@ export default function SupplierInventory() {
         stock: Number(form.stock),
         minBulkQty: Number(form.minBulkQty),
         lowStockThreshold: Number(form.lowStockThreshold),
-        image: form.image || `${import.meta.env?.BASE_URL || '/'}images/products/p2-atta.jpg`,
+        image: resolvedImage,
         rating: 4.8,
         reviews: 12,
       };
@@ -105,13 +128,14 @@ export default function SupplierInventory() {
         name: form.name,
         variant: form.variant,
         category: form.category,
+        categoryId: resolveCategoryId(form.category),
         price: Number(form.unitPrice),
         wholesalePrice: Number(form.bulkPrice),
         availableStock: Number(form.stock),
         minimumOrderQuantity: Number(form.minBulkQty),
         lowStockThreshold: Number(form.lowStockThreshold),
         unit: form.unit,
-        image: form.image,
+        image: form.image || getDefaultProductImage(form.category, form.name),
         description: form.description,
       };
       if (editingItem) {

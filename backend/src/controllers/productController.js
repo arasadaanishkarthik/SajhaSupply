@@ -275,7 +275,19 @@ export async function createProduct(req, res) {
   const computedAvailabilityStatus = availabilityStatus
     || (stockNum <= 0 ? 'out_of_stock' : stockNum <= lowThresholdNum ? 'low_stock' : 'in_stock');
 
-  const computedCategoryId = categoryId || category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const categoryMap = {
+    'rice & grains': 'rice-grains',
+    'cooking oil': 'cooking-oil',
+    pulses: 'pulses',
+    'dairy products': 'dairy',
+    dairy: 'dairy',
+    beverages: 'beverages',
+    snacks: 'snacks',
+    'personal care': 'personal-care',
+    'household essentials': 'household',
+    household: 'household',
+  };
+  const computedCategoryId = categoryId || categoryMap[String(category || '').trim().toLowerCase()] || category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const product = await Product.create({
     name,
     description,
