@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { MapPin, Navigation, Compass, Truck, Check, ArrowRight, ShieldCheck } from 'lucide-react';
 import { villages } from '../../data/villages';
 
 export default function DeliveryRoutes() {
+  const { t } = useTranslation();
   const [selectedVillage, setSelectedVillage] = useState(villages[0]);
 
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Optimized Logistics Routing</h2>
-        <p className="text-sm text-gray-500">AI-suggested cluster drop paths combining deliveries into cost-effective rural loops</p>
+        <h2 className="text-xl font-bold text-gray-900">{t('delivery.routesTitle', 'Optimized Logistics Routing')}</h2>
+        <p className="text-sm text-gray-500">{t('delivery.routesSub', 'AI-suggested cluster drop paths combining deliveries into cost-effective rural loops')}</p>
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">

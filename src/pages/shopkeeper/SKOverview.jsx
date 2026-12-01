@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { ComposedChart, Area, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { TrendingDown, Truck, ShoppingBag, Users, ArrowRight, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -13,6 +14,7 @@ import { orders as demoOrders } from '../../data/orders';
 const formatRupees = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 
 export default function SKOverview() {
+  const { t } = useTranslation();
   const { currentUser } = useAuth();
   const [orders, setOrders] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -90,10 +92,10 @@ export default function SKOverview() {
       >
         <div>
           <div className="text-xs font-bold text-forest-700 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-forest-600 animate-pulse" /> Shopkeeper Portal
+            <span className="w-2 h-2 rounded-full bg-forest-600 animate-pulse" /> {t('shopkeeper.portalTitle', 'Shopkeeper Portal')}
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-[#17251F] tracking-tight flex items-center gap-2">
-            <span>Namaste, {currentUser?.name?.split(' ')[0]}</span>
+            <span>{t('common.namaste', 'Namaste')}, {currentUser?.name?.split(' ')[0]}</span>
             <motion.span
               animate={{ rotate: [0, 16, -8, 14, 0] }}
               transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 4, ease: 'easeInOut' }}
@@ -103,32 +105,32 @@ export default function SKOverview() {
             </motion.span>
           </h2>
           <p className="text-xs sm:text-sm text-[#64746B] mt-0.5">
-            {currentUser?.shopName || 'Kirana Store'} · {currentUser?.village || 'Village Hub'}
+            {currentUser?.shopName || t('shopkeeper.defaultShopName', 'Kirana Store')} · {currentUser?.village || t('shopkeeper.defaultVillage', 'Village Hub')}
           </p>
         </div>
         <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
           <Link to="/dashboard/shopkeeper/group-orders" className="btn-primary flex items-center gap-2 self-start sm:self-auto text-xs py-2.5 px-4 shadow-md">
-            <Users className="w-4 h-4" /> Browse Group Orders
+            <Users className="w-4 h-4" /> {t('shopkeeper.browseGroupOrders', 'Browse Group Orders')}
           </Link>
         </motion.div>
       </motion.div>
 
       <div className="flex flex-wrap gap-2 text-[11px]">
-        <span className="badge border border-gray-200 bg-white text-gray-600">Orders: {orderSource === 'api' ? 'API' : orderSource === 'demo' ? 'Demo preview' : 'Unavailable'}</span>
-        <span className="badge border border-gray-200 bg-white text-gray-600">Group orders: {groupSource === 'api' ? 'API' : groupSource === 'demo' ? 'Demo preview' : 'Unavailable'}</span>
+        <span className="badge border border-gray-200 bg-white text-gray-600">{t('shopkeeper.ordersSource', 'Orders')}: {orderSource === 'api' ? 'API' : orderSource === 'demo' ? t('common.demoPreview', 'Demo preview') : t('common.unavailable', 'Unavailable')}</span>
+        <span className="badge border border-gray-200 bg-white text-gray-600">{t('shopkeeper.groupOrdersSource', 'Group orders')}: {groupSource === 'api' ? 'API' : groupSource === 'demo' ? t('common.demoPreview', 'Demo preview') : t('common.unavailable', 'Unavailable')}</span>
       </div>
       {apiError && (
         <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
           {apiError}
-          <span className="block mt-1">Any local preview records are labeled above and are not live transactions.</span>
+          <span className="block mt-1">{t('shopkeeper.previewDisclaimer', 'Any local preview records are labeled above and are not live transactions.')}</span>
         </div>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Total Orders" value={orders.length} icon={ShoppingBag} color="forest" variant="sprout" index={0} />
-        <StatCard title="Active Group Orders" value={groups.filter((group) => ['active', 'target_achieved'].includes(group.status)).length} icon={Users} color="blue" variant="ripple" index={1} />
-        <StatCard title="Total Savings" value={formatRupees(totalSavings)} icon={TrendingDown} color="amber" variant="harvest" index={2} />
-        <StatCard title="Pending Deliveries" value={pendingDeliveries} icon={Truck} color="purple" variant="glide" index={3} />
+        <StatCard title={t('shopkeeper.totalOrders', 'Total Orders')} value={orders.length} icon={ShoppingBag} color="forest" variant="sprout" index={0} />
+        <StatCard title={t('shopkeeper.activeGroupOrders', 'Active Group Orders')} value={groups.filter((group) => ['active', 'target_achieved'].includes(group.status)).length} icon={Users} color="blue" variant="ripple" index={1} />
+        <StatCard title={t('shopkeeper.totalSavings', 'Total Savings')} value={formatRupees(totalSavings)} icon={TrendingDown} color="amber" variant="harvest" index={2} />
+        <StatCard title={t('shopkeeper.pendingDeliveries', 'Pending Deliveries')} value={pendingDeliveries} icon={Truck} color="purple" variant="glide" index={3} />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
@@ -141,10 +143,10 @@ export default function SKOverview() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h3 className="font-bold text-sm text-[#17251F]">Procurement & Savings Activity</h3>
-              <p className="text-xs text-[#64746B]">Sample monthly order count and savings visualization</p>
+              <h3 className="font-bold text-sm text-[#17251F]">{t('shopkeeper.chartTitle', 'Procurement & Savings Activity')}</h3>
+              <p className="text-xs text-[#64746B]">{t('shopkeeper.chartSubtitle', 'Sample monthly order count and savings visualization')}</p>
             </div>
-            <span className="badge bg-amber-50 text-amber-800 border border-amber-200">Sample trend</span>
+            <span className="badge bg-amber-50 text-amber-800 border border-amber-200">{t('shopkeeper.sampleTrend', 'Sample trend')}</span>
           </div>
           <ResponsiveContainer width="100%" height={220}>
             <ComposedChart data={aiInsights.monthlyActivity}>

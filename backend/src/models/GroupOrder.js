@@ -40,9 +40,16 @@ const groupOrderSchema = new mongoose.Schema({
   deadline: { type: Date, required: true, index: true },
   status: {
     type: String,
-    enum: ['active', 'target_achieved', 'confirming', 'confirmed', 'processing', 'dispatched', 'delivered', 'rejected', 'cancelled', 'expired'],
+    enum: ['active', 'target_achieved', 'quoted', 'confirming', 'confirmed', 'processing', 'dispatched', 'delivered', 'rejected', 'cancelled', 'expired'],
     default: 'active',
     index: true,
+  },
+  quotation: {
+    unitPrice: { type: Number, default: null },
+    confirmedStock: { type: Number, default: null },
+    note: { type: String, default: '' },
+    submittedAt: { type: Date, default: null },
+    submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   statusHistory: [statusHistorySchema],
   isDemo: { type: Boolean, default: false, index: true },

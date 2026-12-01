@@ -9,6 +9,8 @@ const groupParticipantSchema = new mongoose.Schema({
   district: { type: String, trim: true, default: '' },
   quantity: { type: Number, required: true, min: 1 },
   status: { type: String, enum: ['joined', 'withdrawn', 'converted'], default: 'joined', index: true },
+  approvalStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+  approvedAt: { type: Date, default: null },
   orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', default: null },
   isDemo: { type: Boolean, default: false, index: true },
 }, { timestamps: true });

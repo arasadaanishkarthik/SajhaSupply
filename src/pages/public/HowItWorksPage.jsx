@@ -1,18 +1,19 @@
 import Footer from '../../components/layout/Footer';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 
-const steps = [
-  { n: '01', emoji: '🛒', title: 'Shopkeepers Select Products', desc: 'Browse the SajhaSupply catalog of FMCG products from verified suppliers. Add the items you need for your shop to your list.', detail: 'Browse by category, search by name, and compare unit vs. bulk prices upfront.' },
-  { n: '02', emoji: '👥', title: 'Create or Join a Village Group Order', desc: 'Start a new collective order for a product, or join one that another shopkeeper in your village has already created.', detail: 'Each group order displays active volume, participating villages, and unlocked tier discounts.' },
-  { n: '03', emoji: '🌐', title: 'Villages Combine Their Quantities', desc: 'Shopkeepers from multiple villages (Rampur, Shivpur, Anandpur, etc.) pool their requirements into the same collective order.', detail: 'Live volume trackers show how close the order is to reaching bulk manufacturer thresholds.' },
-  { n: '04', emoji: '🏭', title: 'Supplier Receives Combined Bulk Order', desc: 'Once target volume is reached, the consolidated order is sent to the verified manufacturer, locking in wholesale rates.', detail: 'Suppliers confirm bulk requests instantly and schedule packaging for dispatch.' },
-  { n: '05', emoji: '🚛', title: 'Smart Logistics Corridor Dispatch', desc: 'A delivery partner picks up the consolidated shipment and follows an AI-optimized cluster route across village drops.', detail: 'Loop routing minimizes travel distance, delivering directly to central village distribution hubs.' },
-  { n: '06', emoji: '🎉', title: 'Shopkeepers Receive Products at Better Prices', desc: 'Products arrive at your village hub. You collect your goods and pay the locked-in collective wholesale price.', detail: 'Transparently track exact rupees saved on every individual product order.' },
-];
-
 export default function HowItWorksPage() {
+  const { t } = useTranslation();
+  const steps = [
+    { n: '01', emoji: '🛒', title: t('howItWorks.s1Title', 'Shopkeepers Select Products'), desc: t('howItWorks.s1Desc', 'Browse the SajhaSupply catalog of FMCG products from verified suppliers. Add the items you need for your shop to your list.'), detail: t('howItWorks.s1Detail', 'Browse by category, search by name, and compare unit vs. bulk prices upfront.') },
+    { n: '02', emoji: '👥', title: t('howItWorks.s2Title', 'Create or Join a Village Group Order'), desc: t('howItWorks.s2Desc', 'Start a new collective order for a product, or join one that another shopkeeper in your village has already created.'), detail: t('howItWorks.s2Detail', 'Each group order displays active volume, participating villages, and unlocked tier discounts.') },
+    { n: '03', emoji: '🌐', title: t('howItWorks.s3Title', 'Villages Combine Their Quantities'), desc: t('howItWorks.s3Desc', 'Shopkeepers from multiple villages (Rampur, Shivpur, Anandpur, etc.) pool their requirements into the same collective order.'), detail: t('howItWorks.s3Detail', 'Live volume trackers show how close the order is to reaching bulk manufacturer thresholds.') },
+    { n: '04', emoji: '🏭', title: t('howItWorks.s4Title', 'Supplier Receives Combined Bulk Order'), desc: t('howItWorks.s4Desc', 'Once target volume is reached, the consolidated order is sent to the verified manufacturer, locking in wholesale rates.'), detail: t('howItWorks.s4Detail', 'Suppliers confirm bulk requests instantly and schedule packaging for dispatch.') },
+    { n: '05', emoji: '🚛', title: t('howItWorks.s5Title', 'Smart Logistics Corridor Dispatch'), desc: t('howItWorks.s5Desc', 'A delivery partner picks up the consolidated shipment and follows an AI-optimized cluster route across village drops.'), detail: t('howItWorks.s5Detail', 'Loop routing minimizes travel distance, delivering directly to central village distribution hubs.') },
+    { n: '06', emoji: '🎉', title: t('howItWorks.s6Title', 'Shopkeepers Receive Products at Better Prices'), desc: t('howItWorks.s6Desc', 'Products arrive at your village hub. You collect your goods and pay the locked-in collective wholesale price.'), detail: t('howItWorks.s6Detail', 'Transparently track exact rupees saved on every individual product order.') },
+  ];
   return (
     <div className="min-h-screen bg-[#F8FAF8] relative overflow-hidden">
       <div className="ambient-glow-tl" />
@@ -21,11 +22,11 @@ export default function HowItWorksPage() {
       <div className="relative z-10 pt-28 pb-16">
         <div className="py-14 px-4 text-center">
           <span className="badge bg-forest-100/80 text-forest-800 border border-forest-200 mb-3">
-            Six-Step Journey
+            {t('howItWorks.badge', 'Six-Step Journey')}
           </span>
-          <h1 className="page-heading text-[#17251F] mb-4">How SajhaSupply Works</h1>
+          <h1 className="page-heading text-[#17251F] mb-4">{t('howItWorks.title', 'How SajhaSupply Works')}</h1>
           <p className="text-base sm:text-lg text-[#64746B] max-w-2xl mx-auto font-normal">
-            From individual need to collective bargaining — six transparent steps that transform rural commerce.
+            {t('howItWorks.subtitle', 'From individual need to collective bargaining — six transparent steps that transform rural commerce.')}
           </p>
         </div>
 
@@ -53,7 +54,7 @@ export default function HowItWorksPage() {
 
         <div className="text-center">
           <Link to="/register" className="btn-primary inline-flex items-center gap-2 text-sm sm:text-base px-8 py-3.5 shadow-lg">
-            Join SajhaSupply Today <ArrowRight className="w-4 h-4" />
+            {t('howItWorks.joinCta', 'Join SajhaSupply Today')} <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </div>

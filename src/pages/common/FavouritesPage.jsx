@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Heart, Trash2 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 
 export default function FavouritesPage() {
+  const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -37,16 +39,16 @@ export default function FavouritesPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-bold text-[#17251F]">Saved Favourites</h1>
-        <p className="text-xs text-[#64746B]">Your favourite products and rural producers.</p>
+        <h1 className="text-xl font-bold text-[#17251F]">{t('favourites.title', 'Saved Favourites')}</h1>
+        <p className="text-xs text-[#64746B]">{t('favourites.subtitle', 'Your favourite products and rural producers.')}</p>
       </div>
 
       {loading ? (
-        <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-[#64746B]">Loading...</div>
+        <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-[#64746B]">{t('common.loading')}</div>
       ) : items.length === 0 ? (
         <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center space-y-2">
           <Heart className="w-8 h-8 text-[#91AA56] mx-auto" />
-          <div className="text-sm font-bold text-[#17251F]">No favourites saved yet</div>
+          <div className="text-sm font-bold text-[#17251F]">{t('favourites.empty', 'No favourites saved yet')}</div>
         </div>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">

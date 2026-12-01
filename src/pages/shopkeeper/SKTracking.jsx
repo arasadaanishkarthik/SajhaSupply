@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { Package, Truck, CheckCircle, Clock, MapPin, Download, XCircle } from 'lucide-react';
 import { apiRequest, getApiBase, getAuthToken, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
 import { orders as demoOrders } from '../../data/orders';
@@ -17,6 +18,7 @@ const timelineIcons = {
 };
 
 export default function SKTracking() {
+  const { t } = useTranslation();
   const [orders, setOrders] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState(null);

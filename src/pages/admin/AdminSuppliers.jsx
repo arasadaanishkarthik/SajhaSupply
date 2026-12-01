@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Star, FileText } from 'lucide-react';
 import { apiRequest, getApiBase, getAuthToken, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { suppliers as seedSuppliers } from '../../data/suppliers';
@@ -27,6 +28,7 @@ const getDemoSuppliers = () => {
 };
 
 export default function AdminSuppliers() {
+  const { t } = useTranslation();
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -88,8 +90,8 @@ export default function AdminSuppliers() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Supplier Verification & Directory</h2>
-        <p className="text-sm text-gray-500">Approve or review wholesale suppliers in your environment</p>
+        <h2 className="text-xl font-bold text-gray-900">{t('admin.supplierDirectoryTitle', 'Supplier Verification & Directory')}</h2>
+        <p className="text-sm text-gray-500">{t('admin.supplierDirectorySub', 'Approve or review wholesale suppliers in your environment')}</p>
       </div>
 
       {loading ? (

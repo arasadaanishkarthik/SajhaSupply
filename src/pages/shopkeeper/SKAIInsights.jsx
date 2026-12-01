@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { Brain, TrendingUp, TrendingDown, Send, Bot, Sparkles } from 'lucide-react';
 import { aiInsights } from '../../data/aiInsights';
 
@@ -17,7 +18,10 @@ function getResponse(msg) {
 }
 
 export default function SKAIInsights() {
-  const [messages, setMessages] = useState(chatInit);
+  const { t } = useTranslation();
+  const [messages, setMessages] = useState(() => [
+    { role: 'bot', text: t('ai.welcomeMsg', 'Namaste! I am your AI Procurement Assistant. I analyze seasonal purchasing patterns, recommend bulk ordering windows, and compare supplier discounts across Uttar Pradesh. How can I help your shop today?') }
+  ]);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
   const chatRef = useRef(null);
@@ -43,15 +47,15 @@ export default function SKAIInsights() {
       <div className="glass-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-white/80">
         <div>
           <span className="badge bg-purple-100/80 text-purple-800 border border-purple-200 mb-1.5 flex items-center gap-1.5 w-fit">
-            <Sparkles className="w-3 h-3 text-purple-600" /> AI Procurement Intelligence
+            <Sparkles className="w-3 h-3 text-purple-600" /> {t('ai.badge', 'AI Procurement Intelligence')}
           </span>
-          <h2 className="text-2xl font-extrabold text-[#17251F] tracking-tight">AI Insights & Demand Forecasting</h2>
+          <h2 className="text-2xl font-extrabold text-[#17251F] tracking-tight">{t('ai.title', 'AI Insights & Demand Forecasting')}</h2>
           <p className="text-xs sm:text-sm text-[#64746B] mt-0.5">
-            Predictive demand patterns, cross-supplier cost benchmarking, and procurement timing advice
+            {t('ai.subtitle', 'Predictive demand patterns, cross-supplier cost benchmarking, and procurement timing advice')}
           </p>
         </div>
         <div className="text-right text-[11px] text-[#64746B] bg-white/60 p-2.5 rounded-xl border border-white/80">
-          <span className="font-semibold text-forest-700">Model Engine:</span> Predefined rural FMCG behavioral model
+          <span className="font-semibold text-forest-700">{t('ai.engineLabel', 'Model Engine')}:</span> {t('ai.engineValue', 'Predefined rural FMCG behavioral model')}
         </div>
       </div>
 
@@ -64,10 +68,10 @@ export default function SKAIInsights() {
               <div className="w-8 h-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center text-purple-700">
                 <Brain className="w-4 h-4" />
               </div>
-              <h3 className="font-bold text-sm text-[#17251F]">Demand Predictions (Next 30 Days)</h3>
+              <h3 className="font-bold text-sm text-[#17251F]">{t('ai.demandTitle', 'Demand Predictions (Next 30 Days)')}</h3>
             </div>
             <span className="text-[11px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">
-              Winter Seasonal Model
+              {t('ai.seasonalBadge', 'Winter Seasonal Model')}
             </span>
           </div>
 

@@ -6,6 +6,8 @@ import {
   getGroupOrder,
   joinGroupOrder,
   listGroupOrders,
+  respondToGroupQuotation,
+  submitGroupQuotation,
   supplierGroupAction,
   withdrawFromGroupOrder,
 } from '../controllers/groupOrderController.js';
@@ -54,6 +56,29 @@ router.post(
   requireVerifiedAccount,
   [body('action').isIn(['accept', 'reject', 'processing']), validate],
   asyncHandler(supplierGroupAction),
+);
+
+router.post(
+  '/:id/quote',
+  requireAuth,
+  requireRole('supplier', 'admin'),
+  requireVerifiedAccount,
+  [
+    body('finalPrice').optional().isFloat({ min: 0 }).toFloat(),
+    body('confirmedStock').optional().isInt({ min: 1 }).toInt(),
+    body('note').optional().isString().isLength({ max: 500 }),
+    validate,
+  ],
+  asyncHandler(submitGroupQuotation),
+);
+
+router.post(
+  '/:id/respond-quote',
+  requireAuth,
+  requireRole('shopkeeper', 'admin'),
+  requireVerifiedEmail,
+  [body('decision').isIn(['approve', 'reject']), validate],
+  asyncHandler(respondToGroupQuotation),
 );
 
 export default router;

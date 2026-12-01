@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Plus, Users, Calendar, CheckCircle2, MapPin, XCircle, RotateCcw } from 'lucide-react';
 import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
@@ -47,6 +48,7 @@ function saveDemoGroups(list) {
 export default function SKGroupOrders() {
   const { currentUser } = useAuth();
   const { products } = useProducts();
+  const location = useLocation();
   const [filter, setFilter] = useState('all');
   const [villageFilter, setVillageFilter] = useState('');
   const [joinModal, setJoinModal] = useState(null);
@@ -108,6 +110,52 @@ export default function SKGroupOrders() {
   useEffect(() => {
     loadGroups();
   }, [loadGroups]);
+
+  useEffect(() => {
+    const pre = location.state?.preselectProductId;
+    if (pre) {
+      setNewOrder((prev) => ({
+        ...prev,
+        productId: pre,
+        initialQty: Number(location.state?.prefillQty) || prev.initialQty,
+      }));
+      setCreateModal(true);
+    }
+  }, [location.state]);
+
+  const handleRespondQuote = async (groupId, decision) => {
+    const applyDemo = () => {
+      const next = loadDemoGroups().map((g) => {
+        if (g.id !== groupId) return g;
+        return normalizeDemoGroup({
+          ...g,
+          myApprovalStatus: decision === 'approve' ? 'approved' : 'rejected',
+          status: decision === 'approve' ? 'confirmed' : g.status,
+        });
+      });
+      saveDemoGroups(next);
+      setOrdersList(filterDemoList(next));
+      toast.success(decision === 'approve' ? 'Quotation approved! Your individual order is confirmed.' : 'Quotation declined');
+    };
+    if (isLocalDemoActive()) {
+      applyDemo();
+      return;
+    }
+    try {
+      await apiRequest(`/group-orders/${groupId}/respond-quote`, {
+        method: 'POST',
+        body: { decision },
+      });
+      toast.success(decision === 'approve' ? 'Quotation approved! Your individual order is confirmed.' : 'Quotation declined');
+      loadGroups();
+    } catch (err) {
+      if (isApiUnavailable(err)) {
+        applyDemo();
+      } else {
+        toast.error(err.message || 'Could not submit quotation decision');
+      }
+    }
+  };
 
   const demoJoin = (parsedQty) => {
     const myVillage = currentUser?.village || 'Rampur';
@@ -340,7 +388,7 @@ export default function SKGroupOrders() {
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex gap-2 overflow-x-auto scrollbar-hide py-1">
-          {['all', 'active', 'target_achieved', 'confirmed', 'processing', 'dispatched', 'delivered'].map(f => (
+          {['all', 'active', 'target_achieved', 'quoted', 'confirmed', 'processing', 'dispatched', 'delivered'].map(f => (
             <button
               key={f}
               onClick={() => setFilter(f)}
@@ -450,6 +498,36 @@ export default function SKGroupOrders() {
                     ))}
                   </div>
                 </div>
+
+                {go.status === 'quoted' && go.myContribution > 0 && go.myApprovalStatus !== 'approved' && (
+                  <div className="mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-amber-950">
+                      <div className="font-bold text-sm text-amber-900">
+                        Producer Quotation Ready: ₹{go.quotation?.unitPrice ?? go.effectiveBulkPrice ?? go.bulkPrice} / {go.unit}
+                      </div>
+                      <div className="mt-0.5">
+                        Your share: <strong>{go.myContribution} {go.unit}</strong> · Total: <strong>₹{((go.quotation?.unitPrice ?? go.effectiveBulkPrice ?? go.bulkPrice) * go.myContribution).toLocaleString('en-IN')}</strong>
+                        {go.quotation?.note ? ` · "${go.quotation.note}"` : ''}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleRespondQuote(go.id, 'approve')}
+                        className="btn-primary text-xs px-3.5 py-2"
+                      >
+                        Approve & Confirm Order
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRespondQuote(go.id, 'reject')}
+                        className="btn-secondary text-xs px-3 py-2 text-red-600 border-red-200"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-3 border-t border-gray-100/70">
                   <div className="text-xs text-[#64746B]">

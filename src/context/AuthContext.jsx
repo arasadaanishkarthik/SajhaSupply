@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { apiRequest, LOCAL_DEMO_USER_KEY, onAuthExpired } from '../lib/api';
 import { getAuthRedirectUrl, supabase } from '../lib/supabase';
 import { users as localDemoUsers } from '../data/users';
-import i18n, { setAppLanguage } from '../i18n';
+import i18n, { LANGUAGE_STORAGE_KEY, isSupportedLanguage, setAppLanguage } from '../i18n';
 import { dashboardBaseForRole, normalizeRole } from '../lib/roles';
 
 const AuthContext = createContext(null);
@@ -47,8 +47,14 @@ export function AuthProvider({ children }) {
     if (user && mode === 'supabase') {
       localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
       localStorage.removeItem(LOCAL_DEMO_USER_KEY);
-      if (user.preferredLanguage && ['en', 'te', 'hi'].includes(user.preferredLanguage)) {
-        setAppLanguage(user.preferredLanguage);
+      if (user.preferredLanguage && isSupportedLanguage(user.preferredLanguage)) {
+        try {
+          if (!localStorage.getItem(LANGUAGE_STORAGE_KEY)) {
+            setAppLanguage(user.preferredLanguage);
+          }
+        } catch {
+          setAppLanguage(user.preferredLanguage);
+        }
       }
     } else if (user && mode === 'local_demo') {
       localStorage.setItem(LOCAL_DEMO_USER_KEY, JSON.stringify(user));
@@ -367,7 +373,7 @@ export function AuthProvider({ children }) {
     const onboarding = {
       email: email.toLowerCase(),
       username: normalizedUsername,
-      preferredLanguage: ['en', 'te', 'hi'].includes(i18n.language) ? i18n.language : 'en',
+      preferredLanguage: isSupportedLanguage(i18n.language) ? i18n.language : 'en',
       name: String(payload.name || '').trim(),
       phone: payload.mobile || payload.phone || '',
       address: payload.address || '',
@@ -431,7 +437,7 @@ export function AuthProvider({ children }) {
       method: 'POST',
       tokenOverride: token,
       body: {
-        preferredLanguage: ['en', 'te', 'hi'].includes(i18n.language) ? i18n.language : 'en',
+        preferredLanguage: isSupportedLanguage(i18n.language) ? i18n.language : 'en',
         ...payload,
       },
     });

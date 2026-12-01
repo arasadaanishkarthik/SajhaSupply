@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { MessageSquare, Check, X, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 
 export default function EnquiriesPage({ mode = 'buyer' }) {
+  const { t } = useTranslation();
   const isProducer = mode === 'producer';
   const [enquiries, setEnquiries] = useState([]);
   const [loading, setLoading] = useState(true);

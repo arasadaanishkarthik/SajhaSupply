@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { ShoppingCart, Eye, MapPin, Star } from 'lucide-react';
 import { categories } from '../../data/products';
 import { useProducts } from '../../hooks/useProducts';
@@ -10,6 +12,7 @@ import { Tabs08 } from '../../components/ui/tabs-08';
 import { toast } from 'sonner';
 
 export default function SKProducts() {
+  const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('all');
   const [sort, setSort] = useState('default');
@@ -19,7 +22,7 @@ export default function SKProducts() {
   const [reviews, setReviews] = useState([]);
   const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
   const { products, loading, refresh } = useProducts();
-  const { addToCart } = useCart();
+  const { addToCart, totalItems } = useCart();
 
   const filtered = products
     .filter(p => cat === 'all' || p.categoryId === cat)
@@ -74,32 +77,39 @@ export default function SKProducts() {
       <div className="glass-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-white/80">
         <div>
           <span className="badge bg-forest-100/80 text-forest-800 border border-forest-200 mb-1.5">
-            Verified Supplier Inventory
+            {t('marketplace.verifiedInventoryBadge', 'Verified Supplier Inventory')}
           </span>
-          <h2 className="text-2xl font-extrabold text-[#17251F] tracking-tight">FMCG Product Catalog</h2>
+          <h2 className="text-2xl font-extrabold text-[#17251F] tracking-tight">{t('marketplace.catalogTitle')}</h2>
           <p className="text-xs sm:text-sm text-[#64746B] mt-0.5">
-            Compare individual vs. bulk price points and order wholesale lots for your village shop
+            {t('marketplace.catalogSubtitle', 'Compare individual vs. bulk price points and order wholesale lots for your village shop')}
           </p>
         </div>
+        <Link
+          to="/dashboard/shopkeeper/cart"
+          className="btn-primary inline-flex items-center gap-2 text-xs px-4 py-2.5 self-start sm:self-auto shadow-md"
+        >
+          <ShoppingCart className="w-4 h-4" />
+          <span>{t('cart.yourCart')} ({totalItems || 0})</span>
+        </Link>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
-        <div className="flex-1"><SearchBar value={search} onChange={setSearch} placeholder="Search rice, atta, cooking oil, dairy, snacks..." /></div>
+        <div className="flex-1"><SearchBar value={search} onChange={setSearch} placeholder={t('marketplace.searchPlaceholder', 'Search rice, atta, cooking oil, dairy, snacks...')} /></div>
         <div className="relative sm:w-44">
           <input
             type="text"
             className="input pl-9 text-xs"
-            placeholder="Village / Hub..."
+            placeholder={t('marketplace.villageFilterPlaceholder', 'Village / Hub...')}
             value={villageFilter}
             onChange={e => setVillageFilter(e.target.value)}
           />
           <MapPin className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
         </div>
         <select className="input sm:w-48 text-xs font-semibold" value={sort} onChange={e => setSort(e.target.value)}>
-          <option value="default">Sort by: Relevance</option>
-          <option value="price-asc">Bulk Price: Low to High</option>
-          <option value="price-desc">Bulk Price: High to Low</option>
-          <option value="rating">Top Rated by Shopkeepers</option>
+          <option value="default">{t('marketplace.sortDefault', 'Sort by: Relevance')}</option>
+          <option value="price-asc">{t('marketplace.sortPriceAsc', 'Bulk Price: Low to High')}</option>
+          <option value="price-desc">{t('marketplace.sortPriceDesc', 'Bulk Price: High to Low')}</option>
+          <option value="rating">{t('marketplace.sortRating', 'Top Rated by Shopkeepers')}</option>
         </select>
       </div>
 
@@ -114,14 +124,14 @@ export default function SKProducts() {
                 : 'bg-white/60 text-[#64746B] border-white/80 hover:bg-white/90'
             }`}
           >
-            <span>{c.icon}</span> {c.name}
+            <span>{c.icon}</span> {t(`categories.${c.id}`, c.name)}
           </button>
         ))}
       </div>
 
       <div className="flex items-center justify-between gap-3">
         <div className="text-xs text-[#64746B] font-medium">
-          {loading ? 'Loading live inventory...' : `${filtered.length} products available for procurement`}
+          {loading ? t('marketplace.loadingInventory', 'Loading live inventory...') : t('marketplace.productsCount', '{{count}} products available for procurement', { count: filtered.length })}
         </div>
         <Tabs08 value={viewMode} onValueChange={setViewMode} />
       </div>

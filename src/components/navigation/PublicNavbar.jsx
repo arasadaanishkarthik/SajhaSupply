@@ -22,8 +22,8 @@ export default function PublicNavbar() {
   const navLinks = useMemo(() => [
     { label: t('nav.home'), to: '/', fx: 'glow' },
     { label: t('nav.exploreProducts'), to: '/explore', fx: 'drop' },
-    { label: 'Producers', to: '/producers', fx: 'pop' },
-    { label: 'Collective Selling', to: '/collective-selling', fx: 'spin' },
+    { label: t('nav.producers', 'Producers'), to: '/producers', fx: 'pop' },
+    { label: t('nav.collectiveSelling', 'Collective Selling'), to: '/collective-selling', fx: 'spin' },
     { label: t('nav.howItWorks'), to: '/how-it-works', fx: 'plane' },
     { label: t('nav.about'), to: '/about', fx: 'wave' },
   ], [t]);
@@ -64,7 +64,7 @@ export default function PublicNavbar() {
                 <span className="font-logo text-xl">Sajha</span><span className="text-forest-600 font-bold">Supply</span>
               </span>
               <span className="text-[10px] text-[#64746B] font-medium tracking-wider -mt-0.5 hidden sm:block">
-                Collective Buying
+                {t('nav.collectiveBuyingTagline', 'Collective Buying')}
               </span>
             </div>
           </Link>
