@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useProducts, loadDemoProducts, saveDemoProducts } from '../../hooks/useProducts';
 import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { toast } from 'sonner';
 
 export default function SupplierPricing() {
+  const { t } = useTranslation();
   const { products, loading, refresh } = useProducts({ mine: true });
   const [tierMap, setTierMap] = useState({});
   const [savingId, setSavingId] = useState('');
@@ -68,12 +70,12 @@ export default function SupplierPricing() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Bulk Pricing & Volume Tiers</h2>
-        <p className="text-sm text-gray-500">Configure collective volume threshold discounts enforced on backend checkout & group pools</p>
+        <h2 className="text-xl font-bold text-gray-900">{t('supplier.pricingTitle', 'Bulk Pricing & Volume Tiers')}</h2>
+        <p className="text-sm text-gray-500">{t('supplier.pricingSub', 'Configure collective volume threshold discounts enforced on backend checkout & group pools')}</p>
       </div>
 
       {loading ? (
-        <div className="card p-6 text-sm text-gray-500">Loading supplier products...</div>
+        <div className="card p-6 text-sm text-gray-500">{t('supplier.loadingProducts', 'Loading supplier products...')}</div>
       ) : (
         <div className="grid gap-4">
           {products.map(item => {

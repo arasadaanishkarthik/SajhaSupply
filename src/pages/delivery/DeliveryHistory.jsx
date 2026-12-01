@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CheckCircle2 } from 'lucide-react';
 import { apiRequest, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
 import { loadDemoDeliveries } from '../../data/deliveries';
 
 export default function DeliveryHistory() {
+  const { t } = useTranslation();
   const [completed, setCompleted] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -30,14 +32,14 @@ export default function DeliveryHistory() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Delivery Fulfillment History</h2>
-        <p className="text-sm text-gray-500">Completed village deliveries with proof of delivery records</p>
+        <h2 className="text-xl font-bold text-gray-900">{t('delivery.historyTitle', 'Delivery Fulfillment History')}</h2>
+        <p className="text-sm text-gray-500">{t('delivery.historySub', 'Completed village deliveries with proof of delivery records')}</p>
       </div>
 
       {loading ? (
-        <div className="card p-6 text-sm text-gray-500">Loading delivery history...</div>
+        <div className="card p-6 text-sm text-gray-500">{t('delivery.loadingHistory', 'Loading delivery history...')}</div>
       ) : completed.length === 0 ? (
-        <div className="card p-6 text-sm text-gray-500">No completed deliveries yet.</div>
+        <div className="card p-6 text-sm text-gray-500">{t('delivery.noHistory', 'No completed deliveries yet.')}</div>
       ) : (
         <div className="grid gap-3">
           {completed.map(del => (

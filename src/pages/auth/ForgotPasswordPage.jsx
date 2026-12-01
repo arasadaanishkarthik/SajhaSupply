@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Leaf, ArrowRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import FarmingBackdrop from '../../components/common/FarmingBackdrop';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 
 export default function ForgotPasswordPage() {
+  const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -19,9 +21,9 @@ export default function ForgotPasswordPage() {
     try {
       await sendPasswordReset(email);
       setSent(true);
-      toast.success('Recovery instructions sent to your email.');
+      toast.success(t('auth.recoverySentToast', 'Recovery instructions sent to your email.'));
     } catch (error) {
-      toast.error(error.message || 'Could not process recovery request');
+      toast.error(error.message || t('auth.recoveryError', 'Could not process recovery request'));
     } finally {
       setLoading(false);
     }
@@ -61,11 +63,11 @@ export default function ForgotPasswordPage() {
           />
           {!sent ? (
             <>
-              <h1 className="text-2xl font-bold text-[#17251F] mb-1 tracking-tight">Forgot Password?</h1>
-              <p className="text-[#64746B] text-xs mb-6">Enter your registered email and Supabase will send a secure recovery link.</p>
+              <h1 className="text-2xl font-bold text-[#17251F] mb-1 tracking-tight">{t('auth.forgotPasswordTitle', 'Forgot Password?')}</h1>
+              <p className="text-[#64746B] text-xs mb-6">{t('auth.forgotPasswordSubtitle', 'Enter your registered email and Supabase will send a secure recovery link.')}</p>
               <form onSubmit={submit} className="space-y-4">
                 <div>
-                  <label className="label">Registered Email Address</label>
+                  <label className="label">{t('auth.registeredEmail', 'Registered Email Address')}</label>
                   <input
                     type="email"
                     className="input"

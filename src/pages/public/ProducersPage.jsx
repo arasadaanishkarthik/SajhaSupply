@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, Star, Store, ArrowRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { apiRequest } from '../../lib/api';
 
 export default function ProducersPage() {
+  const { t } = useTranslation();
   const [producers, setProducers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -30,16 +32,16 @@ export default function ProducersPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-[#17251F]">Explore Rural Producers</h1>
+            <h1 className="text-3xl font-bold text-[#17251F]">{t('producers.title', 'Explore Rural Producers')}</h1>
             <p className="text-sm text-[#64746B] mt-1">
-              Connect directly with verified farmers, artisans, and rural suppliers.
+              {t('producers.subtitle', 'Connect directly with verified farmers, artisans, and rural suppliers.')}
             </p>
           </div>
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by producer or village..."
+            placeholder={t('producers.searchPlaceholder', 'Search by producer or village...')}
             className="w-full sm:w-72 px-4 py-2.5 rounded-xl border border-gray-200 bg-white text-sm"
           />
         </div>
@@ -52,7 +54,7 @@ export default function ProducersPage() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center text-sm text-[#64746B]">
-            No verified producers match your search yet.
+            {t('producers.empty', 'No verified producers match your search yet.')}
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import {
   Area,
   AreaChart,
@@ -30,6 +31,7 @@ const COLORS = ['#174C38', '#2F7655', '#F4B860', '#6B7280'];
 const formatRupees = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 
 export default function SupplierOverview() {
+  const { t } = useTranslation();
   const { currentUser } = useAuth();
   const {
     products: apiProducts,
@@ -137,31 +139,31 @@ export default function SupplierOverview() {
         className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Supplier Dashboard</h2>
+          <h2 className="text-2xl font-bold text-gray-900">{t('supplier.dashboardTitle', 'Supplier Dashboard')}</h2>
           <p className="text-gray-500 text-sm">{currentUser?.company || currentUser?.name}</p>
         </div>
         <Link to="/dashboard/supplier/inventory" className="btn-primary flex items-center gap-2 self-start text-xs">
-          Manage Inventory
+          {t('supplier.manageInventory', 'Manage Inventory')}
         </Link>
       </motion.div>
 
       <div className="flex flex-wrap gap-2 text-[11px]">
-        <span className="badge border border-gray-200 bg-white text-gray-600">Products: {productSource === 'api' ? 'API' : productSource === 'demo' ? 'Demo preview' : 'Unavailable'}</span>
-        <span className="badge border border-gray-200 bg-white text-gray-600">Orders: {orderSource === 'api' ? 'API' : orderSource === 'demo' ? 'Demo preview' : 'Unavailable'}</span>
-        <span className="badge border border-gray-200 bg-white text-gray-600">Collective requests: {groupSource === 'api' ? 'API' : groupSource === 'demo' ? 'Demo preview' : 'Unavailable'}</span>
+        <span className="badge border border-gray-200 bg-white text-gray-600">{t('supplier.productsLabel', 'Products')}: {productSource === 'api' ? 'API' : productSource === 'demo' ? t('common.demoPreview', 'Demo preview') : t('common.unavailable', 'Unavailable')}</span>
+        <span className="badge border border-gray-200 bg-white text-gray-600">{t('shopkeeper.ordersSource', 'Orders')}: {orderSource === 'api' ? 'API' : orderSource === 'demo' ? t('common.demoPreview', 'Demo preview') : t('common.unavailable', 'Unavailable')}</span>
+        <span className="badge border border-gray-200 bg-white text-gray-600">{t('supplier.collectiveRequestsLabel', 'Collective requests')}: {groupSource === 'api' ? 'API' : groupSource === 'demo' ? t('common.demoPreview', 'Demo preview') : t('common.unavailable', 'Unavailable')}</span>
       </div>
       {(apiError || productError) && (
         <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
           {apiError || productError}
-          <span className="block mt-1">Demo fixtures are labeled above and are not live supplier records.</span>
+          <span className="block mt-1">{t('supplier.demoDisclaimer', 'Demo fixtures are labeled above and are not live supplier records.')}</span>
         </div>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Total Products" value={myProducts.length} icon={Package} color="forest" variant="bloom" index={0} />
-        <StatCard title="Orders Received" value={orders.length} icon={ShoppingBag} color="blue" variant="wave" index={1} />
-        <StatCard title="Open Bulk Pools" value={openRequests.length} icon={Package} color="amber" variant="harvest" index={2} />
-        <StatCard title="Gross Order Value" value={formatRupees(totalRevenue)} icon={TrendingUp} color="purple" variant="sprout" index={3} />
+        <StatCard title={t('supplier.totalProducts', 'Total Products')} value={myProducts.length} icon={Package} color="forest" variant="bloom" index={0} />
+        <StatCard title={t('supplier.ordersReceived', 'Orders Received')} value={orders.length} icon={ShoppingBag} color="blue" variant="wave" index={1} />
+        <StatCard title={t('supplier.openBulkPools', 'Open Bulk Pools')} value={openRequests.length} icon={Package} color="amber" variant="harvest" index={2} />
+        <StatCard title={t('supplier.grossOrderValue', 'Gross Order Value')} value={formatRupees(totalRevenue)} icon={TrendingUp} color="purple" variant="sprout" index={3} />
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
@@ -174,10 +176,10 @@ export default function SupplierOverview() {
         >
           <div className="flex items-center justify-between gap-2 mb-4">
             <div>
-              <h3 className="font-bold text-gray-900">Monthly Revenue Wave (₹)</h3>
-              <p className="text-xs text-gray-500">Sample trend until live reporting is available</p>
+              <h3 className="font-bold text-gray-900">{t('supplier.monthlyRevenueTitle', 'Monthly Revenue Wave (₹)')}</h3>
+              <p className="text-xs text-gray-500">{t('supplier.monthlyRevenueSub', 'Sample trend until live reporting is available')}</p>
             </div>
-            <span className="badge bg-amber-50 text-amber-800 border border-amber-200">Demo trend</span>
+            <span className="badge bg-amber-50 text-amber-800 border border-amber-200">{t('supplier.demoTrend', 'Demo trend')}</span>
           </div>
           <ResponsiveContainer width="100%" height={210}>
             <AreaChart data={revenueByMonth}>

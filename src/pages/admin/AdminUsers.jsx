@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { users as seedUsers } from '../../data/users';
@@ -24,6 +25,7 @@ const getDemoUsers = () => {
 };
 
 export default function AdminUsers() {
+  const { t } = useTranslation();
   const [userList, setUserList] = useState([]);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -123,8 +125,8 @@ export default function AdminUsers() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">User Management & Verification</h2>
-        <p className="text-sm text-gray-500">Approve suppliers/delivery partners and manage account suspension</p>
+        <h2 className="text-xl font-bold text-gray-900">{t('admin.userManagementTitle', 'User Management & Verification')}</h2>
+        <p className="text-sm text-gray-500">{t('admin.userManagementSub', 'Approve suppliers/delivery partners and manage account suspension')}</p>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
@@ -132,18 +134,18 @@ export default function AdminUsers() {
           <input
             type="text"
             className="input pl-10"
-            placeholder="Search by name, email, or village..."
+            placeholder={t('admin.searchUsersPlaceholder', 'Search by name, email, or village...')}
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
         </div>
         <select className="input sm:w-48" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>
-          <option value="all">All Roles</option>
-          <option value="shopkeeper">Shopkeepers</option>
-          <option value="supplier">Suppliers</option>
-          <option value="delivery">Delivery Partners</option>
-          <option value="admin">Admins</option>
+          <option value="all">{t('admin.allRoles', 'All Roles')}</option>
+          <option value="shopkeeper">{t('admin.shopkeepersCount', 'Shopkeepers')}</option>
+          <option value="supplier">{t('admin.suppliersCount', 'Suppliers')}</option>
+          <option value="delivery">{t('tabs.deliveryPartners', 'Delivery Partners')}</option>
+          <option value="admin">{t('admin.adminsRole', 'Admins')}</option>
         </select>
       </div>
 

@@ -115,6 +115,14 @@ function formatGroupOrder(group, participants, currentUserId) {
   const effectivePrice = obj.lockedBulkPrice ?? obj.bulkPrice;
   const savingsPerUnit = Math.max(0, obj.unitPrice - effectivePrice);
 
+  const visibleParticipants = participants.filter((p) => p.status === 'joined' || p.status === 'converted');
+  let myApprovalStatus = null;
+  for (const p of visibleParticipants) {
+    if (currentUserId && p.userId.toString() === currentUserId.toString()) {
+      myApprovalStatus = p.approvalStatus || 'pending';
+    }
+  }
+
   return {
     ...obj,
     id: obj._id.toString(),
@@ -123,8 +131,20 @@ function formatGroupOrder(group, participants, currentUserId) {
     savingsPerUnit,
     personalSavings: myContribution * savingsPerUnit,
     myContribution,
+    myApprovalStatus,
     villages: [...villageMap.values()],
-    participantCount: participants.filter((p) => p.status === 'joined' || p.status === 'converted').length,
+    participantCount: visibleParticipants.length,
+    participants: visibleParticipants.map((p) => ({
+      id: p._id?.toString(),
+      userId: p.userId?.toString(),
+      shopkeeperName: p.shopkeeperName,
+      shopName: p.shopName,
+      village: p.village,
+      quantity: p.quantity,
+      status: p.status,
+      approvalStatus: p.approvalStatus || 'pending',
+      orderId: p.orderId ? p.orderId.toString() : null,
+    })),
   };
 }
 
@@ -751,4 +771,259 @@ export async function supplierGroupAction(req, res) {
   }
 
   return res.status(400).json({ success: false, message: 'Unsupported supplier action' });
+}
+
+export async function submitGroupQuotation(req, res) {
+  const { finalPrice, confirmedStock, note = '' } = req.body;
+  const group = await GroupOrder.findById(req.params.id);
+  if (!group) return res.status(404).json({ success: false, message: 'Group order not found' });
+  if (Boolean(group.isDemo) !== Boolean(req.user.isDemo)) {
+    return res.status(403).json({ success: false, message: 'Cross-environment modification forbidden' });
+  }
+  const isOwner = !group.supplierUserId || group.supplierUserId.equals(req.user._id);
+  if (req.user.role !== 'admin' && !isOwner) {
+    return res.status(403).json({ success: false, message: 'You can only quote group orders for your products' });
+  }
+  if (!['active', 'target_achieved', 'quoted'].includes(group.status)) {
+    return res.status(409).json({ success: false, message: 'Only open or target-achieved group orders can be quoted' });
+  }
+  if (new Date(group.deadline) <= new Date()) {
+    return res.status(409).json({ success: false, message: 'Group order deadline has already passed' });
+  }
+
+  const participants = await GroupParticipant.find({ groupOrderId: group._id, status: 'joined' });
+  const totalJoinedQty = participants.reduce((s, p) => s + p.quantity, 0);
+  if (participants.length === 0 || totalJoinedQty <= 0) {
+    return res.status(409).json({ success: false, message: 'No active participants to quote' });
+  }
+
+  const product = await Product.findById(group.productId);
+  if (!product) return res.status(404).json({ success: false, message: 'Linked product not found' });
+
+  const stockCap = confirmedStock !== undefined ? Number(confirmedStock) : product.availableStock;
+  if (Number.isNaN(stockCap) || stockCap < totalJoinedQty || product.availableStock < totalJoinedQty) {
+    return res.status(409).json({ success: false, message: 'Insufficient available stock for total collective demand' });
+  }
+
+  const quotedPrice = finalPrice !== undefined ? Number(finalPrice) : resolveGroupPrice(group, totalJoinedQty);
+  if (Number.isNaN(quotedPrice) || quotedPrice < 0 || quotedPrice > group.unitPrice) {
+    return res.status(400).json({ success: false, message: 'Quotation price must be between 0 and retail unit price' });
+  }
+
+  group.status = 'quoted';
+  group.bulkPrice = quotedPrice;
+  group.lockedBulkPrice = quotedPrice;
+  group.savingsPerUnit = Math.max(0, group.unitPrice - quotedPrice);
+  group.quotation = {
+    unitPrice: quotedPrice,
+    confirmedStock: stockCap,
+    note,
+    submittedAt: new Date(),
+    submittedBy: req.user._id,
+  };
+  group.statusHistory.push({
+    status: 'quoted',
+    note: note || `Supplier submitted quotation at ₹${quotedPrice}/${group.unit}`,
+    updatedBy: req.user._id,
+  });
+  await group.save();
+
+  await GroupParticipant.updateMany(
+    { groupOrderId: group._id, status: 'joined' },
+    { $set: { approvalStatus: 'pending', approvedAt: null } },
+  );
+
+  await notifyMany(participants.map((p) => p.userId), {
+    type: 'group_quoted',
+    title: `Quotation ready: ${group.productName}`,
+    message: `Supplier confirmed stock and quoted ₹${quotedPrice}/${group.unit}. Review & approve to place your order.`,
+    metadata: { entityType: 'groupOrder', entityId: group._id.toString(), link: '/dashboard/shopkeeper/group-orders' },
+    isDemo: group.isDemo,
+  }).catch(() => {});
+
+  await recordAudit({
+    actor: req.user,
+    action: 'SUPPLIER_GROUP_QUOTATION',
+    targetType: 'group_order',
+    targetId: group._id,
+    details: { quotedPrice, confirmedStock: stockCap, totalJoinedQty },
+  });
+
+  const refreshedParticipants = await GroupParticipant.find({ groupOrderId: group._id, status: { $in: ['joined', 'converted'] } });
+  return res.json({
+    success: true,
+    message: 'Quotation sent to participating shopkeepers for approval',
+    data: formatGroupOrder(group, refreshedParticipants, req.user._id),
+  });
+}
+
+export async function respondToGroupQuotation(req, res) {
+  const { decision } = req.body;
+  const group = await GroupOrder.findById(req.params.id);
+  if (!group) return res.status(404).json({ success: false, message: 'Group order not found' });
+  if (group.status !== 'quoted') {
+    return res.status(409).json({ success: false, message: 'This collective order is not awaiting quotation approval' });
+  }
+
+  const part = await GroupParticipant.findOne({ groupOrderId: group._id, userId: req.user._id, status: 'joined' });
+  if (!part) {
+    return res.status(404).json({ success: false, message: 'Active participation not found for this quotation' });
+  }
+
+  if (decision === 'reject') {
+    part.approvalStatus = 'rejected';
+    part.status = 'withdrawn';
+    await part.save();
+
+    const remaining = await GroupParticipant.find({ groupOrderId: group._id, status: { $in: ['joined', 'converted'] } });
+    const joinedLeft = remaining.filter((p) => p.status === 'joined');
+    const convertedCount = remaining.filter((p) => p.status === 'converted').length;
+    if (joinedLeft.length === 0 && convertedCount > 0) {
+      group.status = 'confirmed';
+      group.statusHistory.push({ status: 'confirmed', note: 'All remaining participants responded', updatedBy: req.user._id });
+      await group.save();
+    }
+    return res.json({
+      success: true,
+      message: 'Quotation declined and participation withdrawn',
+      data: formatGroupOrder(group, remaining, req.user._id),
+    });
+  }
+
+  const product = await Product.findOneAndUpdate(
+    { _id: group.productId, availableStock: { $gte: part.quantity } },
+    { $inc: { availableStock: -part.quantity } },
+    { new: true },
+  );
+  if (!product) {
+    return res.status(409).json({ success: false, message: 'Insufficient product stock to confirm your order' });
+  }
+
+  const finalPrice = group.quotation?.unitPrice ?? group.lockedBulkPrice ?? group.bulkPrice;
+  const subtotal = finalPrice * part.quantity;
+  const savings = Math.max(0, (group.unitPrice - finalPrice) * part.quantity);
+  const deliveryCharge = calculateDeliveryCharge(subtotal, group.deliveryMode);
+  const orderNumber = makeCode('ORD');
+  const invoiceNo = makeCode('INV');
+  const shopkeeper = await User.findById(req.user._id).lean();
+
+  const order = await Order.create({
+    orderNumber,
+    orderType: 'collective',
+    shopkeeperId: part.userId,
+    shopkeeperName: part.shopkeeperName,
+    shopName: part.shopName,
+    village: part.village,
+    district: part.district,
+    state: shopkeeper?.state || '',
+    deliveryAddress: group.collectionPointAddress || `${part.village} Village Hub`,
+    supplierId: group.supplierId,
+    supplierUserId: product.supplierUserId || group.supplierUserId,
+    supplierName: group.supplierName,
+    groupOrderId: group._id,
+    items: [{
+      productId: product._id,
+      productName: product.name,
+      productVariant: product.variant || '',
+      unit: product.unit || 'unit',
+      quantity: part.quantity,
+      fulfilledQuantity: 0,
+      retailUnitPrice: group.unitPrice,
+      unitPrice: finalPrice,
+      lineTotal: subtotal,
+      savings,
+    }],
+    subtotalAmount: subtotal,
+    deliveryCharge,
+    totalAmount: subtotal + deliveryCharge,
+    totalSavings: savings,
+    deliveryMode: group.deliveryMode,
+    paymentStatus: 'pending',
+    status: 'accepted',
+    invoiceNo,
+    isDemo: group.isDemo,
+    statusHistory: [{ status: 'accepted', note: `Shopkeeper approved collective quotation (${group.title})`, updatedBy: req.user._id }],
+  });
+
+  const invoice = await Invoice.create({
+    invoiceNo,
+    orderId: order._id,
+    orderNumber,
+    shopkeeperId: part.userId,
+    supplierUserId: order.supplierUserId,
+    buyerName: part.shopName || part.shopkeeperName,
+    sellerName: group.supplierName || 'Verified Supplier',
+    village: part.village,
+    items: order.items.map((item) => ({
+      productName: item.productName,
+      quantity: item.quantity,
+      unit: item.unit,
+      unitPrice: item.unitPrice,
+      lineTotal: item.lineTotal,
+    })),
+    subtotalAmount: subtotal,
+    deliveryCharge,
+    totalAmount: order.totalAmount,
+    totalSavings: savings,
+    paymentStatus: 'pending',
+    isDemo: group.isDemo,
+  });
+
+  let delivery = await Delivery.findOne({ groupOrderId: group._id });
+  if (!delivery) {
+    const supplierDoc = await User.findById(order.supplierUserId).lean();
+    delivery = await Delivery.create({
+      taskCode: makeCode('DEL'),
+      orderIds: [order._id],
+      groupOrderId: group._id,
+      supplierUserId: order.supplierUserId,
+      deliveryMode: group.deliveryMode,
+      productSummary: `${product.name}${product.variant ? ` (${product.variant})` : ''}`,
+      totalUnits: part.quantity,
+      pickupLocation: supplierDoc?.company || group.supplierName || 'Supplier Warehouse',
+      pickupAddress: supplierDoc?.location || supplierDoc?.village || 'Supplier Depot',
+      dropLocation: `${part.village} Village Hub`,
+      dropAddress: group.collectionPointAddress || `${part.village}, ${part.district || ''}`.trim(),
+      status: 'pending_assignment',
+      vehicle: 'Tempo (1.5 Ton)',
+      isDemo: group.isDemo,
+      timeline: [{ status: 'pending_assignment', label: 'Awaiting Delivery Partner', time: new Date(), done: true }],
+    });
+  } else {
+    delivery.orderIds.push(order._id);
+    delivery.totalUnits += part.quantity;
+    await delivery.save();
+  }
+
+  order.invoiceId = invoice._id;
+  order.deliveryId = delivery._id;
+  await order.save();
+
+  part.status = 'converted';
+  part.approvalStatus = 'approved';
+  part.approvedAt = new Date();
+  part.orderId = order._id;
+  await part.save();
+
+  const allParts = await GroupParticipant.find({ groupOrderId: group._id, status: { $in: ['joined', 'converted'] } });
+  const pendingCount = allParts.filter((p) => p.status === 'joined').length;
+  if (pendingCount === 0) {
+    group.status = 'confirmed';
+    group.statusHistory.push({ status: 'confirmed', note: 'All participants approved quotation; orders & delivery ready', updatedBy: req.user._id });
+    await group.save();
+  }
+
+  await recordAudit({
+    actor: req.user,
+    action: 'SHOPKEEPER_APPROVE_QUOTATION',
+    targetType: 'order',
+    targetId: order._id,
+    details: { groupOrderId: group._id.toString(), quantity: part.quantity, finalPrice },
+  });
+
+  return res.json({
+    success: true,
+    message: 'Quotation approved! Your individual order is confirmed and ready for dispatch.',
+    data: { group: formatGroupOrder(group, allParts, req.user._id), order },
+  });
 }

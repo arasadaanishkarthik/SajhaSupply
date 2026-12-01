@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import {
   Area,
   AreaChart,
@@ -30,6 +31,7 @@ import { Badge, StatCard } from '../../components/common/UIComponents';
 const formatRupees = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 
 export default function AdminOverview() {
+  const { t } = useTranslation();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState('');
@@ -94,35 +96,35 @@ export default function AdminOverview() {
         className="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
       >
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Admin Overview</h2>
+          <h2 className="text-2xl font-bold text-gray-900">{t('admin.adminOverview')}</h2>
           <p className="text-gray-500 text-sm">
-            {data?.isDemoScope ? 'Isolated Demo Platform Metrics' : 'Platform health and performance at a glance'}
+            {data?.isDemoScope ? t('admin.demoScopeSub', 'Isolated Demo Platform Metrics') : t('admin.overviewSub', 'Platform health and performance at a glance')}
           </p>
         </div>
         <span className={`badge border ${data ? 'bg-emerald-50 text-forest-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-          {loading ? 'Loading metrics' : data ? 'Live API' : 'Demo data'}
+          {loading ? t('admin.loadingMetrics', 'Loading metrics') : data ? t('admin.liveApi', 'Live API') : t('admin.demoData', 'Demo data')}
         </span>
       </motion.div>
 
       {!loading && !data && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          Showing local dashboard fixtures because live admin metrics are unavailable.
+          {t('admin.localFixturesNotice', 'Showing local dashboard fixtures because live admin metrics are unavailable.')}
           {apiError && <span className="block mt-1 text-amber-800">{apiError}</span>}
         </div>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Total Users" value={stats.totalUsers} icon={Users} color="forest" trend={!data ? 5 : undefined} variant="sprout" index={0} />
-        <StatCard title="Shopkeepers" value={stats.totalShopkeepers} icon={ShoppingBag} color="blue" variant="ripple" index={1} />
-        <StatCard title="Active Villages" value={stats.totalVillages} icon={MapPin} color="amber" variant="harvest" index={2} />
-        <StatCard title="Procurement Value" value={formatRupees(stats.totalProcurementValue)} icon={TrendingUp} color="purple" trend={!data ? 12 : undefined} variant="bloom" index={3} />
+        <StatCard title={t('admin.totalUsers', 'Total Users')} value={stats.totalUsers} icon={Users} color="forest" trend={!data ? 5 : undefined} variant="sprout" index={0} />
+        <StatCard title={t('admin.shopkeepersCount', 'Shopkeepers')} value={stats.totalShopkeepers} icon={ShoppingBag} color="blue" variant="ripple" index={1} />
+        <StatCard title={t('admin.activeVillages', 'Active Villages')} value={stats.totalVillages} icon={MapPin} color="amber" variant="harvest" index={2} />
+        <StatCard title={t('admin.procurementValue', 'Procurement Value')} value={formatRupees(stats.totalProcurementValue)} icon={TrendingUp} color="purple" trend={!data ? 12 : undefined} variant="bloom" index={3} />
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <StatCard title="Collective Pools" value={stats.totalCollectiveOrders} icon={Package} color="forest" variant="wave" index={4} />
-        <StatCard title="Suppliers" value={stats.totalSuppliers} icon={CheckCircle} color="blue" variant="glide" index={5} />
-        <StatCard title="Completed Orders" value={stats.completedOrders} icon={CheckCircle} color="amber" variant="sprout" index={6} />
-        <StatCard title="Savings Generated" value={formatRupees(stats.totalSavingsGenerated)} icon={TrendingUp} color="purple" variant="harvest" index={7} />
+        <StatCard title={t('admin.collectivePools', 'Collective Pools')} value={stats.totalCollectiveOrders} icon={Package} color="forest" variant="wave" index={4} />
+        <StatCard title={t('admin.suppliersCount', 'Suppliers')} value={stats.totalSuppliers} icon={CheckCircle} color="blue" variant="glide" index={5} />
+        <StatCard title={t('admin.completedOrders', 'Completed Orders')} value={stats.completedOrders} icon={CheckCircle} color="amber" variant="sprout" index={6} />
+        <StatCard title={t('admin.savingsGenerated', 'Savings Generated')} value={formatRupees(stats.totalSavingsGenerated)} icon={TrendingUp} color="purple" variant="harvest" index={7} />
         <StatCard title="Open Disputes" value={stats.openDisputes ?? 0} icon={AlertCircle} color="red" variant="bloom" index={8} />
       </div>
 

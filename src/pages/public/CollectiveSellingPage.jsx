@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, MapPin, ArrowRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { apiRequest } from '../../lib/api';
 
 export default function CollectiveSellingPage() {
+  const { t } = useTranslation();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -20,28 +22,28 @@ export default function CollectiveSellingPage() {
         <div className="bg-[#31572C] text-white rounded-3xl p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <span className="inline-block text-xs font-bold uppercase tracking-wider bg-[#ECF39E] text-[#31572C] px-3 py-1 rounded-full">
-              Collective Rural Selling
+              {t('collectiveSelling.badge', 'Collective Rural Selling')}
             </span>
-            <h1 className="text-3xl font-bold">Pool Small Harvests to Fulfil Bulk Orders</h1>
+            <h1 className="text-3xl font-bold">{t('collectiveSelling.title', 'Pool Small Harvests to Fulfil Bulk Orders')}</h1>
             <p className="text-sm text-white/85">
-              Multiple farmers and rural producers combine their available quantities to meet larger buyer requirements together.
+              {t('collectiveSelling.subtitle', 'Multiple farmers and rural producers combine their available quantities to meet larger buyer requirements together.')}
             </p>
           </div>
           <Link
             to="/register"
             className="inline-flex items-center gap-2 bg-[#ECF39E] text-[#31572C] font-bold text-sm px-5 py-3 rounded-xl hover:opacity-95 self-start"
           >
-            Join as Producer or Buyer <ArrowRight className="w-4 h-4" />
+            {t('collectiveSelling.joinCta', 'Join as Producer or Buyer')} <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 
         <div className="space-y-4">
-          <h2 className="text-xl font-bold text-[#17251F]">Open Collective Requirements</h2>
+          <h2 className="text-xl font-bold text-[#17251F]">{t('collectiveSelling.openHeading', 'Open Collective Requirements')}</h2>
           {loading ? (
             <div className="h-40 bg-white rounded-2xl border border-gray-100 animate-pulse" />
           ) : requests.length === 0 ? (
             <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-sm text-[#64746B]">
-              No open collective requirements right now. Log in as a Buyer to post one, or as a Producer to contribute!
+              {t('collectiveSelling.empty', 'No open collective requirements right now. Log in as a Buyer to post one, or as a Producer to contribute!')}
             </div>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">

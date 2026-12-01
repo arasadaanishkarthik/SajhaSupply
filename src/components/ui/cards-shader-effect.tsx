@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, type ComponentType } from "react";
+import { useTranslation } from "react-i18next";
 import { MapPin, Users, TrendingDown, Package, RotateCw } from "lucide-react";
 import {
   SHADERS_MAP,
@@ -27,6 +28,7 @@ interface ShaderFlipCardProps {
 const THICKNESS_LAYERS = [-1.4, -0.7, 0, 0.7, 1.4];
 
 export function ShaderFlipCard({ item, index, className }: ShaderFlipCardProps) {
+  const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const frameId = useRef<number>(0);
@@ -276,7 +278,7 @@ export function ShaderFlipCard({ item, index, className }: ShaderFlipCardProps) 
                       className="text-[11px] font-medium tracking-wide"
                       style={{ color: palette.mutedTextColor }}
                     >
-                      Touch or hover to see count
+                      {t('home.touchOrHover', 'Touch or hover to see count')}
                     </div>
                   </div>
                 </div>

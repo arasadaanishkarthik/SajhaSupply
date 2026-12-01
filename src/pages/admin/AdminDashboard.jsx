@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import {
   BarChart3, Users, Building2, ShieldCheck, Tags, MessageSquare,
@@ -19,19 +20,20 @@ import AdminAuditLogs from './AdminAuditLogs';
 import CollectiveSellingWorkspace from '../common/CollectiveSellingWorkspace';
 
 export default function AdminDashboard() {
+  const { t } = useTranslation();
   const tabs = [
-    { label: 'Overview', path: 'overview', icon: BarChart3 },
-    { label: 'Users', path: 'users', icon: Users },
-    { label: 'Producer Verification', path: 'suppliers', icon: Building2 },
-    { label: 'Product Moderation', path: 'moderation', icon: ShieldCheck },
-    { label: 'Categories', path: 'categories', icon: Tags },
-    { label: 'Enquiries', path: 'enquiries', icon: MessageSquare },
-    { label: 'Orders', path: 'orders', icon: ShoppingBag },
-    { label: 'Collective Selling', path: 'collective-selling', icon: Layers },
-    { label: 'Delivery Partners', path: 'villages', icon: Truck },
-    { label: 'Reports', path: 'analytics', icon: LineChart },
-    { label: 'Support', path: 'support', icon: LifeBuoy },
-    { label: 'Audit Logs', path: 'audit-logs', icon: FileText },
+    { label: t('tabs.overview', 'Overview'), path: 'overview', icon: BarChart3 },
+    { label: t('tabs.users', 'Users'), path: 'users', icon: Users },
+    { label: t('tabs.producerVerification', 'Producer Verification'), path: 'suppliers', icon: Building2 },
+    { label: t('tabs.productModeration', 'Product Moderation'), path: 'moderation', icon: ShieldCheck },
+    { label: t('tabs.categories', 'Categories'), path: 'categories', icon: Tags },
+    { label: t('tabs.enquiries', 'Enquiries'), path: 'enquiries', icon: MessageSquare },
+    { label: t('tabs.orders', 'Orders'), path: 'orders', icon: ShoppingBag },
+    { label: t('tabs.collectiveSelling', 'Collective Selling'), path: 'collective-selling', icon: Layers },
+    { label: t('tabs.deliveryPartners', 'Delivery Partners'), path: 'villages', icon: Truck },
+    { label: t('tabs.reports', 'Reports'), path: 'analytics', icon: LineChart },
+    { label: t('tabs.support', 'Support'), path: 'support', icon: LifeBuoy },
+    { label: t('tabs.auditLogs', 'Audit Logs'), path: 'audit-logs', icon: FileText },
   ];
 
   return (

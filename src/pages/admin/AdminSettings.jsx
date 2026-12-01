@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Save, Shield, Sliders, Lock } from 'lucide-react';
 import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -7,6 +8,7 @@ import { toast } from 'sonner';
 const DEMO_SETTINGS_KEY = 'sajha_demo_admin_settings_v1';
 
 export default function AdminSettings() {
+  const { t } = useTranslation();
   const { currentUser } = useAuth();
   const [settings, setSettings] = useState({
     minBulkThreshold: 500,
@@ -62,8 +64,8 @@ export default function AdminSettings() {
   return (
     <div className="max-w-3xl space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Platform System Configuration</h2>
-        <p className="text-sm text-gray-500">Fine-tune automated collective thresholds, logistics allocation and alerts</p>
+        <h2 className="text-xl font-bold text-gray-900">{t('admin.settingsTitle', 'Platform System Configuration')}</h2>
+        <p className="text-sm text-gray-500">{t('admin.settingsSub', 'Fine-tune automated collective thresholds, logistics allocation and alerts')}</p>
       </div>
 
       {currentUser?.isDemo && (

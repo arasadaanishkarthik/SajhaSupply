@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import {
   BarChart3, Package, PlusCircle, Boxes, MessageSquare, ShoppingBag,
@@ -17,18 +18,21 @@ import NotificationsPage from '../common/NotificationsPage';
 import SupportTicketsPage from '../common/SupportTicketsPage';
 
 export default function SupplierDashboard() {
+  const { t } = useTranslation();
   const tabs = [
-    { label: 'Overview', path: 'overview', icon: BarChart3 },
-    { label: 'My Products', path: 'products', icon: Package },
-    { label: 'Add Product', path: 'add-product', icon: PlusCircle },
-    { label: 'Inventory', path: 'inventory', icon: Boxes },
-    { label: 'Buyer Enquiries', path: 'enquiries', icon: MessageSquare },
-    { label: 'My Orders', path: 'orders', icon: ShoppingBag },
-    { label: 'Collective Selling', path: 'collective-selling', icon: Users },
-    { label: 'Insights', path: 'insights', icon: TrendingUp },
-    { label: 'Notifications', path: 'notifications', icon: Bell },
-    { label: 'Support', path: 'support', icon: LifeBuoy },
-    { label: 'Profile & Settings', path: 'profile', icon: User },
+    { label: t('tabs.overview', 'Overview'), path: 'overview', icon: BarChart3 },
+    { label: t('tabs.myProducts', 'My Products'), path: 'products', icon: Package },
+    { label: t('tabs.addProduct', 'Add Product'), path: 'add-product', icon: PlusCircle },
+    { label: t('tabs.inventory', 'Inventory'), path: 'inventory', icon: Boxes },
+    { label: t('tabs.buyerEnquiries', 'Buyer Enquiries'), path: 'enquiries', icon: MessageSquare },
+    { label: t('supplier.bulkPoolsTab', 'Collective Pools'), path: 'bulk-requests', icon: Users },
+    { label: t('supplier.bulkPricingTab', 'Bulk Pricing'), path: 'pricing', icon: TrendingUp },
+    { label: t('tabs.myOrders', 'My Orders'), path: 'orders', icon: ShoppingBag },
+    { label: t('tabs.collectiveSelling', 'Collective Selling'), path: 'collective-selling', icon: Users },
+    { label: t('tabs.insights', 'Insights'), path: 'insights', icon: TrendingUp },
+    { label: t('tabs.notifications', 'Notifications'), path: 'notifications', icon: Bell },
+    { label: t('tabs.support', 'Support'), path: 'support', icon: LifeBuoy },
+    { label: t('tabs.profileSettings', 'Profile & Settings'), path: 'profile', icon: User },
   ];
 
   return (

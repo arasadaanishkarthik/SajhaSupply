@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Truck, MapPin, CheckCircle, Navigation, Upload, XCircle } from 'lucide-react';
 import { apiRequest, isApiUnavailable, isLocalDemoActive, resolveMediaUrl } from '../../lib/api';
 import { loadDemoDeliveries, updateDemoDelivery } from '../../data/deliveries';
@@ -6,6 +7,7 @@ import { Badge, Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
 export default function DeliveryAssigned() {
+  const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [podModal, setPodModal] = useState(null);
@@ -136,14 +138,14 @@ export default function DeliveryAssigned() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Assigned & Available Deliveries</h2>
-        <p className="text-sm text-gray-500">Accept tasks, confirm warehouse pickup, and complete deliveries with recipient/photo proof</p>
+        <h2 className="text-xl font-bold text-gray-900">{t('delivery.assignedTitle', 'Assigned & Available Deliveries')}</h2>
+        <p className="text-sm text-gray-500">{t('delivery.assignedSub', 'Accept tasks, confirm warehouse pickup, and complete deliveries with recipient/photo proof')}</p>
       </div>
 
       {loading ? (
-        <div className="card p-6 text-sm text-gray-500">Loading assigned deliveries...</div>
+        <div className="card p-6 text-sm text-gray-500">{t('delivery.loadingAssigned', 'Loading assigned deliveries...')}</div>
       ) : items.length === 0 ? (
-        <div className="card p-6 text-sm text-gray-500">No active deliveries assigned right now.</div>
+        <div className="card p-6 text-sm text-gray-500">{t('delivery.noAssigned', 'No active deliveries assigned right now.')}</div>
       ) : (
         <div className="space-y-4">
           {items.map(del => (

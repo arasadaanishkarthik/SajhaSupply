@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, Package, Star } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { apiRequest } from '../../lib/api';
 
 export default function ProducerDetailPage() {
+  const { t } = useTranslation();
   const { id } = useParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -19,14 +21,14 @@ export default function ProducerDetailPage() {
     <div className="min-h-screen bg-[#FAF9F5] pt-24 pb-16">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <Link to="/producers" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#31572C]">
-          <ArrowLeft className="w-4 h-4" /> Back to Producers
+          <ArrowLeft className="w-4 h-4" /> {t('producers.backToProducers', 'Back to Producers')}
         </Link>
 
         {loading ? (
           <div className="h-48 bg-white rounded-2xl border border-gray-100 animate-pulse" />
         ) : !data ? (
           <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center text-sm text-[#64746B]">
-            Producer not found.
+            {t('producers.notFound', 'Producer not found.')}
           </div>
         ) : (
           <>
@@ -49,7 +51,7 @@ export default function ProducerDetailPage() {
             </div>
 
             <div className="space-y-3">
-              <h2 className="text-lg font-bold text-[#17251F]">Available Products ({data.products.length})</h2>
+              <h2 className="text-lg font-bold text-[#17251F]">{t('producers.availableProducts', 'Available Products')} ({data.products.length})</h2>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {data.products.map((prod) => (
                   <Link

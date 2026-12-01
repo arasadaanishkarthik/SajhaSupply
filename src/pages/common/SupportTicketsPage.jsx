@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { LifeBuoy, Send } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 
 export default function SupportTicketsPage() {
+  const { t } = useTranslation();
   const [tickets, setTickets] = useState([]);
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState('other');
@@ -45,8 +47,8 @@ export default function SupportTicketsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-[#17251F]">Support & Helpdesk</h1>
-        <p className="text-xs text-[#64746B]">Submit a support ticket to our moderation & support team.</p>
+        <h1 className="text-xl font-bold text-[#17251F]">{t('support.title', 'Support & Helpdesk')}</h1>
+        <p className="text-xs text-[#64746B]">{t('support.subtitle', 'Submit a support ticket to our moderation & support team.')}</p>
       </div>
 
       <form onSubmit={submit} className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
@@ -55,7 +57,7 @@ export default function SupportTicketsPage() {
             required
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            placeholder="Ticket Subject"
+            placeholder={t('support.subjectPlaceholder', 'Ticket Subject')}
             className="sm:col-span-2 px-3 py-2 rounded-xl border border-gray-200 text-xs"
           />
           <select

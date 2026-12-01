@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import { BarChart3, Truck, Navigation, History, Bell, LifeBuoy, User } from 'lucide-react';
 import DeliveryOverview from './DeliveryOverview';
@@ -10,14 +11,15 @@ import NotificationsPage from '../common/NotificationsPage';
 import SupportTicketsPage from '../common/SupportTicketsPage';
 
 export default function DeliveryDashboard() {
+  const { t } = useTranslation();
   const tabs = [
-    { label: 'Dashboard', path: 'overview', icon: BarChart3 },
-    { label: 'Assigned Deliveries', path: 'assigned', icon: Truck },
-    { label: 'Routes', path: 'routes', icon: Navigation },
-    { label: 'Delivery History', path: 'history', icon: History },
-    { label: 'Notifications', path: 'notifications', icon: Bell },
-    { label: 'Support', path: 'support', icon: LifeBuoy },
-    { label: 'Profile', path: 'profile', icon: User },
+    { label: t('tabs.dashboard', 'Dashboard'), path: 'overview', icon: BarChart3 },
+    { label: t('tabs.assignedDeliveries', 'Assigned Deliveries'), path: 'assigned', icon: Truck },
+    { label: t('tabs.routes', 'Routes'), path: 'routes', icon: Navigation },
+    { label: t('tabs.deliveryHistory', 'Delivery History'), path: 'history', icon: History },
+    { label: t('tabs.notifications', 'Notifications'), path: 'notifications', icon: Bell },
+    { label: t('tabs.support', 'Support'), path: 'support', icon: LifeBuoy },
+    { label: t('tabs.profile', 'Profile'), path: 'profile', icon: User },
   ];
 
   return (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { RadialBarChart, RadialBar, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts';
 import { Truck, CheckCircle, Clock, MapPin, Navigation } from 'lucide-react';
 import { apiRequest, isApiUnavailable, isLocalDemoActive } from '../../lib/api';
@@ -19,6 +20,7 @@ const clusterProgressData = [
 const normalizeStatus = (status = '') => status.replaceAll('-', '_');
 
 export default function DeliveryOverview() {
+  const { t } = useTranslation();
   const { currentUser } = useAuth();
   const [myDeliveries, setMyDeliveries] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -113,8 +115,8 @@ export default function DeliveryOverview() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        <h2 className="text-2xl font-bold text-gray-900">Delivery Dashboard</h2>
-        <p className="text-gray-500 text-sm">Manage assigned deliveries, pickups, and hub dispatches</p>
+        <h2 className="text-2xl font-bold text-gray-900">{t('delivery.dashboardTitle', 'Delivery Dashboard')}</h2>
+        <p className="text-gray-500 text-sm">{t('delivery.dashboardSub', 'Manage assigned deliveries, pickups, and hub dispatches')}</p>
       </motion.div>
 
       {usingDemoData && (

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Plus, Edit2, Trash2, Search, AlertTriangle, Upload } from 'lucide-react';
 import { useProducts, loadDemoProducts, saveDemoProducts } from '../../hooks/useProducts';
 import { getDefaultProductImage, resolveCategoryId } from '../../data/products';
@@ -7,6 +8,7 @@ import { Modal } from '../../components/common/UIComponents';
 import { toast } from 'sonner';
 
 export default function SupplierInventory() {
+  const { t } = useTranslation();
   const { products: items, loading, refresh } = useProducts({ mine: true });
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -25,6 +27,8 @@ export default function SupplierInventory() {
     unit: 'unit',
     image: '',
     description: '',
+    orderDeadline: '',
+    deliveryAvailable: true,
   });
 
   const filtered = items.filter(i =>
@@ -137,6 +141,8 @@ export default function SupplierInventory() {
         unit: form.unit,
         image: form.image || getDefaultProductImage(form.category, form.name),
         description: form.description,
+        orderDeadline: form.orderDeadline || null,
+        deliveryAvailable: Boolean(form.deliveryAvailable),
       };
       if (editingItem) {
         await apiRequest(`/products/${editingItem.id}`, { method: 'PATCH', body: payload });
@@ -173,6 +179,8 @@ export default function SupplierInventory() {
       unit: item.unit || 'unit',
       image: item.image || '',
       description: item.description || '',
+      orderDeadline: item.orderDeadline ? String(item.orderDeadline).slice(0, 10) : '',
+      deliveryAvailable: item.deliveryAvailable !== false,
     });
     setModalOpen(true);
   };
@@ -213,6 +221,8 @@ export default function SupplierInventory() {
       unit: 'pack',
       image: '',
       description: '',
+      orderDeadline: '',
+      deliveryAvailable: true,
     });
     setModalOpen(true);
   };
@@ -221,11 +231,11 @@ export default function SupplierInventory() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Inventory Management</h2>
-          <p className="text-sm text-gray-500">Track stock levels, upload product imagery, and manage wholesale catalog</p>
+          <h2 className="text-xl font-bold text-gray-900">{t('supplier.inventoryTitle', 'Inventory Management')}</h2>
+          <p className="text-sm text-gray-500">{t('supplier.inventorySub', 'Track stock levels, upload product imagery, and manage wholesale catalog')}</p>
         </div>
         <button onClick={openNew} className="btn-primary flex items-center gap-2 self-start">
-          <Plus className="w-4 h-4" /> Add Product
+          <Plus className="w-4 h-4" /> {t('supplier.addProduct', 'Add Product')}
         </button>
       </div>
 
@@ -234,7 +244,7 @@ export default function SupplierInventory() {
           type="text"
           value={search}
           onChange={e => setSearch(e.target.value)}
-          placeholder="Search products by name or category..."
+          placeholder={t('supplier.searchPlaceholder', 'Search products by name or category...')}
           className="input pl-10"
         />
         <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -340,6 +350,21 @@ export default function SupplierInventory() {
               <label className="label">Low Stock Alert Threshold</label>
               <input type="number" className="input" value={form.lowStockThreshold} onChange={e => setForm({ ...form, lowStockThreshold: e.target.value })} />
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 items-center">
+            <div>
+              <label className="label">Order Deadline (Optional)</label>
+              <input type="date" className="input text-xs" value={form.orderDeadline} onChange={e => setForm({ ...form, orderDeadline: e.target.value })} />
+            </div>
+            <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 pt-5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.deliveryAvailable}
+                onChange={e => setForm({ ...form, deliveryAvailable: e.target.checked })}
+                className="rounded border-gray-300 text-forest-600 focus:ring-forest-500"
+              />
+              Delivery Available
+            </label>
           </div>
           <div>
             <label className="label">Product Image (Upload or URL)</label>

@@ -22,6 +22,8 @@ const productSchema = new mongoose.Schema({
   bulkTiers: [bulkTierSchema],
   availableStock: { type: Number, default: 0, min: 0 },
   lowStockThreshold: { type: Number, default: 50, min: 0 },
+  orderDeadline: { type: Date, default: null },
+  deliveryAvailable: { type: Boolean, default: true },
   isAvailable: { type: Boolean, default: true, index: true },
   availabilityStatus: { type: String, enum: ['in_stock', 'low_stock', 'out_of_stock'], default: 'in_stock', index: true },
   moderationStatus: {
