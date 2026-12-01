@@ -12,19 +12,19 @@ export default function AdminModerationQueue({ mode = 'products' }) {
     try {
       if (mode === 'products') {
         const res = await apiRequest('/admin/products');
-        setItems(res.data || []);
+        setItems(Array.isArray(res) ? res : res?.data || []);
       } else if (mode === 'support') {
         const res = await apiRequest('/admin/support-tickets');
-        setItems(res.data || []);
+        setItems(Array.isArray(res) ? res : res?.data || []);
       } else if (mode === 'escalations') {
         const res = await apiRequest('/admin/moderation/reports?escalated=true');
-        setItems(res.data || []);
+        setItems(Array.isArray(res) ? res : res?.data || []);
       } else if (mode === 'reported-users') {
         const res = await apiRequest('/admin/moderation/reports?reportType=user');
-        setItems(res.data || []);
+        setItems(Array.isArray(res) ? res : res?.data || []);
       } else {
         const res = await apiRequest('/admin/moderation/reports');
-        setItems(res.data || []);
+        setItems(Array.isArray(res) ? res : res?.data || []);
       }
     } catch {
       setItems([]);
@@ -41,7 +41,7 @@ export default function AdminModerationQueue({ mode = 'products' }) {
     try {
       await apiRequest(`/admin/products/${id}/moderate`, {
         method: 'PATCH',
-        body: JSON.stringify({ moderationStatus }),
+        body: { moderationStatus },
       });
       toast.success(`Product marked ${moderationStatus}`);
       load();
@@ -54,7 +54,7 @@ export default function AdminModerationQueue({ mode = 'products' }) {
     try {
       await apiRequest(`/admin/moderation/reports/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: { status },
       });
       toast.success(`Report marked ${status}`);
       load();
@@ -67,7 +67,7 @@ export default function AdminModerationQueue({ mode = 'products' }) {
     try {
       await apiRequest(`/admin/moderation/reports/${id}/escalate`, {
         method: 'POST',
-        body: JSON.stringify({ escalationReason: 'Escalated by reviewer' }),
+        body: { escalationReason: 'Escalated by reviewer' },
       });
       toast.success('Escalated to Admin');
       load();
@@ -80,7 +80,7 @@ export default function AdminModerationQueue({ mode = 'products' }) {
     try {
       await apiRequest(`/admin/support-tickets/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: { status },
       });
       toast.success(`Ticket ${status}`);
       load();

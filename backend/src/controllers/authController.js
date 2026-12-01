@@ -18,7 +18,9 @@ const DEMO_ACCOUNT_META = [
   { role: 'shopkeeper', label: 'Supabase Shopkeeper Demo', shortLabel: 'Shopkeeper', email: 'shopkeeper@sajhasupply.demo', icon: '🏪' },
   { role: 'supplier', label: 'Supabase Supplier Demo', shortLabel: 'Supplier', email: 'supplier@sajhasupply.demo', icon: '🏭' },
   { role: 'delivery', label: 'Supabase Delivery Demo', shortLabel: 'Delivery Partner', email: 'delivery@sajhasupply.demo', icon: '🚛' },
+  { role: 'moderator', label: 'Supabase Moderator Demo', shortLabel: 'Moderator', email: 'moderator@sajhasupply.demo', icon: '🛡️' },
   { role: 'admin', label: 'Supabase Admin Demo', shortLabel: 'Admin', email: 'admin@sajhasupply.demo', icon: '⚙️' },
+  { role: 'super_admin', label: 'Supabase Super Admin Demo', shortLabel: 'Super Admin', email: 'superadmin@sajhasupply.demo', icon: '👑' },
 ];
 
 const PUBLIC_SELF_ROLES = new Set(['shopkeeper', 'supplier', 'buyer', 'producer']);
@@ -225,7 +227,7 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
       user.role = 'admin';
       user.profileCompleted = true;
       user.accountStatus = 'active';
-      user.isVerified = true;
+      user.verificationStatus = 'verified';
       await user.save();
     }
     return { user, created: false, linkedLegacy: false };
@@ -275,7 +277,7 @@ async function resolveOrCreateUserFromSupabase(claims, { requestedRole = null, b
       existingByEmail.role = 'admin';
       existingByEmail.profileCompleted = true;
       existingByEmail.accountStatus = 'active';
-      existingByEmail.isVerified = true;
+      existingByEmail.verificationStatus = 'verified';
       await existingByEmail.save();
     }
     return { user: existingByEmail, created: false, linkedLegacy: true };
@@ -447,14 +449,12 @@ export async function loginWithUsername(req, res) {
     return res.status(401).json({ success: false, message: 'Invalid username or password' });
   }
 
-  let passwordMatched = false;
-  if (user.passwordHash) {
-    passwordMatched = await bcrypt.compare(password, user.passwordHash);
-  }
-
   let session = null;
-  if (!passwordMatched) {
+  let passwordMatched = false;
+  if (user.supabaseUserId) {
     session = await authenticateWithSupabasePassword(user.email, password);
+  } else if (user.passwordHash) {
+    passwordMatched = await bcrypt.compare(password, user.passwordHash);
   }
 
   if (!passwordMatched && !session) {
@@ -1050,7 +1050,8 @@ export async function getProtectedVerificationDoc(req, res) {
 
   const docUrl = `/uploads/verification-docs/${safeName}`;
   const isOwner = (req.user.verificationDocumentUrls || []).includes(docUrl);
-  if (req.user.role !== 'admin' && !isOwner) {
+  const canonicalRole = normalizeRole(req.user.role);
+  if (!['admin', 'super_admin'].includes(canonicalRole) && !isOwner) {
     return res.status(403).json({ success: false, message: 'You do not have permission to view this document' });
   }
 
@@ -1068,7 +1069,7 @@ export async function getDemoAccounts(req, res) {
     return res.json({ success: true, message: 'Supabase demo mode disabled', data: { enabled: false, accounts: [] } });
   }
   const demoUsers = await User.find({ isDemo: true, supabaseUserId: { $exists: true, $ne: null } })
-    .select('role name email')
+    .select('role name email username')
     .lean();
   const byRole = new Map(demoUsers.map((entry) => [entry.role, entry]));
   const accounts = DEMO_ACCOUNT_META
@@ -1077,6 +1078,7 @@ export async function getDemoAccounts(req, res) {
       ...item,
       name: byRole.get(item.role).name,
       email: byRole.get(item.role).email,
+      username: byRole.get(item.role).username,
     }));
 
   res.json({ success: true, message: 'Supabase demo accounts fetched', data: { enabled: true, accounts } });

@@ -235,24 +235,18 @@ class HomeScreen extends ConsumerWidget {
               children: [
                 StatTile(
                   title: l10n.navOrders,
-                  value: orders.isNotEmpty
-                      ? '${orders.length}'
-                      : '${DemoData.shopkeeperStats['totalOrders']}*',
+                  value: '${orders.length}',
                   icon: Icons.receipt_long_rounded,
                 ),
                 StatTile(
                   title: l10n.navGroups,
-                  value: orders.isNotEmpty
-                      ? '$activePools'
-                      : '${DemoData.shopkeeperStats['activeGroups']}*',
+                  value: '$activePools',
                   icon: Icons.groups_rounded,
                   color: SajhaColors.info,
                 ),
                 StatTile(
                   title: l10n.wholesaleSavings,
-                  value: orders.isNotEmpty
-                      ? '₹${totalSaved.toStringAsFixed(0)}'
-                      : '₹${DemoData.shopkeeperStats['totalSavings']}*',
+                  value: '₹${totalSaved.toStringAsFixed(0)}',
                   icon: Icons.savings_rounded,
                   color: SajhaColors.amber,
                 ),

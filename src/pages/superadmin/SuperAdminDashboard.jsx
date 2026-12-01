@@ -14,7 +14,7 @@ function SuperAdminOverview() {
 
   useEffect(() => {
     apiRequest('/super-admin/analytics')
-      .then((res) => setAnalytics(res.data))
+      .then((res) => setAnalytics(res?.data || res))
       .catch(() => setAnalytics(null));
   }, []);
 
@@ -59,7 +59,7 @@ function AdminManagementPage() {
   const load = useCallback(async () => {
     try {
       const res = await apiRequest('/super-admin/admins');
-      setAdmins(res.data || []);
+      setAdmins(Array.isArray(res) ? res : res?.data || []);
     } catch {
       setAdmins([]);
     }
@@ -74,7 +74,7 @@ function AdminManagementPage() {
     try {
       await apiRequest('/super-admin/admins', {
         method: 'POST',
-        body: JSON.stringify({ name, email, role }),
+        body: { name, email, role },
       });
       toast.success('Administrative account created');
       setName('');
@@ -90,7 +90,7 @@ function AdminManagementPage() {
     try {
       await apiRequest(`/super-admin/admins/${admin.id}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ accountStatus: next }),
+        body: { accountStatus: next },
       });
       toast.success(`Account set to ${next}`);
       load();
@@ -153,7 +153,7 @@ function SecurityOverviewPage() {
 
   useEffect(() => {
     apiRequest('/super-admin/security')
-      .then((res) => setSec(res.data))
+      .then((res) => setSec(res?.data || res))
       .catch(() => setSec(null));
   }, []);
 

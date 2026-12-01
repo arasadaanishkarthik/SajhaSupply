@@ -10,7 +10,7 @@ export default function NotificationsPage() {
     setLoading(true);
     try {
       const res = await apiRequest('/notifications');
-      setItems(res.data || []);
+      setItems(res?.items || (Array.isArray(res) ? res : res?.data || []));
     } catch {
       setItems([]);
     } finally {

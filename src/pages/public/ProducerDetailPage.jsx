@@ -10,7 +10,7 @@ export default function ProducerDetailPage() {
 
   useEffect(() => {
     apiRequest(`/products/suppliers/${id}`)
-      .then((res) => setData(res.data))
+      .then((res) => setData(res?.producer ? res : res?.data || null))
       .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, [id]);

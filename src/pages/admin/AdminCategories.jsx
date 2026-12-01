@@ -13,7 +13,7 @@ export default function AdminCategories() {
     setLoading(true);
     try {
       const res = await apiRequest('/admin/categories');
-      setCategories(res.data || []);
+      setCategories(Array.isArray(res) ? res : res?.data || []);
     } catch {
       setCategories([]);
     } finally {
@@ -30,7 +30,7 @@ export default function AdminCategories() {
     try {
       await apiRequest('/admin/categories', {
         method: 'POST',
-        body: JSON.stringify({ name, description }),
+        body: { name, description },
       });
       toast.success('Category created');
       setName('');
@@ -45,7 +45,7 @@ export default function AdminCategories() {
     try {
       await apiRequest(`/admin/categories/${cat.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ isActive: !cat.isActive }),
+        body: { isActive: !cat.isActive },
       });
       load();
     } catch (err) {

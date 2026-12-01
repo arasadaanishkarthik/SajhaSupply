@@ -5,15 +5,20 @@ import '../../core/api.dart';
 import '../../core/theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../admin/admin_monitor_screen.dart';
+import '../admin/admin_more_screen.dart';
 import '../auth/auth_repository.dart';
 import '../deliveries/deliveries_screen.dart';
+import '../deliveries/delivery_home_and_routes.dart';
 import '../enquiries/enquiries_screen.dart';
 import '../home/home_screen.dart';
+import '../moderator/moderator_reports_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../orders/orders_screen.dart';
 import '../products/products_screen.dart';
 import '../profile/profile_screen.dart';
+import '../super_admin/super_admin_screens.dart';
 import '../supplier/supplier_inventory_screen.dart';
+import '../support/support_tickets_screen.dart';
 
 class EmailVerificationBanner extends ConsumerWidget {
   const EmailVerificationBanner({super.key});
@@ -214,9 +219,10 @@ class _DeliveryShellState extends State<DeliveryShell> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     const screens = [
+      DeliveryHomeScreen(),
       DeliveriesScreen(),
+      DeliveryRoutesScreen(),
       DeliveriesScreen(historyOnly: true),
-      NotificationsScreen(),
       ProfileScreen(),
     ];
 
@@ -226,20 +232,25 @@ class _DeliveryShellState extends State<DeliveryShell> {
         selectedIndex: index,
         onDestinationSelected: (v) => setState(() => index = v),
         destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
           NavigationDestination(
             icon: const Icon(Icons.local_shipping_outlined),
             selectedIcon: const Icon(Icons.local_shipping_rounded),
             label: l10n.navDeliveries,
           ),
+          const NavigationDestination(
+            icon: Icon(Icons.route_outlined),
+            selectedIcon: Icon(Icons.route_rounded),
+            label: 'Routes',
+          ),
           NavigationDestination(
             icon: const Icon(Icons.history_outlined),
             selectedIcon: const Icon(Icons.history_rounded),
             label: l10n.navHistory,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.notifications_outlined),
-            selectedIcon: const Icon(Icons.notifications_rounded),
-            label: l10n.notifications,
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline),
@@ -270,7 +281,7 @@ class _AdminShellState extends State<AdminShell> {
       AdminMonitorScreen(section: AdminSection.users),
       AdminMonitorScreen(section: AdminSection.moderation),
       AdminMonitorScreen(section: AdminSection.reports),
-      ProfileScreen(),
+      AdminMoreScreen(),
     ];
 
     return Scaffold(
@@ -299,10 +310,10 @@ class _AdminShellState extends State<AdminShell> {
             selectedIcon: const Icon(Icons.assessment_rounded),
             label: l10n.navReports,
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.person_outline),
-            selectedIcon: const Icon(Icons.person_rounded),
-            label: l10n.navProfile,
+          const NavigationDestination(
+            icon: Icon(Icons.more_horiz_outlined),
+            selectedIcon: Icon(Icons.more_horiz_rounded),
+            label: 'More',
           ),
         ],
       ),
@@ -325,7 +336,8 @@ class _ModeratorShellState extends State<ModeratorShell> {
     final l10n = AppLocalizations.of(context)!;
     const screens = [
       AdminMonitorScreen(section: AdminSection.moderation),
-      AdminMonitorScreen(section: AdminSection.reports),
+      ModeratorReportsScreen(),
+      SupportTicketsScreen(moderatorMode: true),
       NotificationsScreen(),
       ProfileScreen(),
     ];
@@ -342,9 +354,14 @@ class _ModeratorShellState extends State<ModeratorShell> {
             label: 'Moderation',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.assessment_outlined),
-            selectedIcon: const Icon(Icons.assessment_rounded),
+            icon: const Icon(Icons.flag_outlined),
+            selectedIcon: const Icon(Icons.flag_rounded),
             label: l10n.navReports,
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.support_agent_outlined),
+            selectedIcon: Icon(Icons.support_agent_rounded),
+            label: 'Tickets',
           ),
           NavigationDestination(
             icon: const Icon(Icons.notifications_outlined),
@@ -355,6 +372,63 @@ class _ModeratorShellState extends State<ModeratorShell> {
             icon: const Icon(Icons.person_outline),
             selectedIcon: const Icon(Icons.person_rounded),
             label: l10n.navProfile,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SuperAdminShell extends StatefulWidget {
+  const SuperAdminShell({super.key});
+
+  @override
+  State<SuperAdminShell> createState() => _SuperAdminShellState();
+}
+
+class _SuperAdminShellState extends State<SuperAdminShell> {
+  int index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    const screens = [
+      SuperAdminOverviewScreen(),
+      SuperAdminManagementScreen(),
+      SuperAdminPermissionsScreen(),
+      SuperAdminAnalyticsScreen(),
+      SuperAdminMoreScreen(),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(index: index, children: screens),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (v) => setState(() => index = v),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard_rounded),
+            label: 'Overview',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.admin_panel_settings_outlined),
+            selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+            label: 'Management',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.key_outlined),
+            selectedIcon: Icon(Icons.key_rounded),
+            label: 'Permissions',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights_rounded),
+            label: 'Analytics',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.more_horiz_outlined),
+            selectedIcon: Icon(Icons.more_horiz_rounded),
+            label: 'More',
           ),
         ],
       ),

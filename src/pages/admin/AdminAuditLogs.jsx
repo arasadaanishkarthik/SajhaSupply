@@ -8,7 +8,7 @@ export default function AdminAuditLogs() {
 
   useEffect(() => {
     apiRequest('/admin/audit-logs?limit=50')
-      .then((res) => setLogs(res.data || []))
+      .then((res) => setLogs(Array.isArray(res) ? res : res?.data || []))
       .catch(() => setLogs([]))
       .finally(() => setLoading(false));
   }, []);

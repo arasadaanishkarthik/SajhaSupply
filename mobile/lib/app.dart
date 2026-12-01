@@ -17,6 +17,7 @@ import 'features/auth/pending_verification_screen.dart';
 import 'features/cart/cart_screen.dart';
 import 'features/collective/collective_selling_screen.dart';
 import 'features/deliveries/deliveries_screen.dart';
+import 'features/favourites/favourites_screen.dart';
 import 'features/supplier/supplier_inventory_screen.dart';
 import 'features/groups/group_orders_screen.dart';
 import 'features/home/home_screen.dart';
@@ -27,19 +28,22 @@ import 'features/products/products_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/shells/role_shells.dart';
 import 'features/splash/splash_screen.dart';
+import 'features/support/support_tickets_screen.dart';
 import 'l10n/app_localizations.dart';
 
 const forest = SajhaColors.forest;
 
 String routeForUser(AppUser? user) {
   if (user == null) return '/login';
+  if (user.isBlocked) return '/pending-verification';
   if (user.needsProfileCompletion) return '/complete-profile';
   if (user.isPendingApproval) return '/pending-verification';
   return switch (user.effectiveRole) {
     'supplier' || 'producer' => '/supplier',
     'delivery' => '/delivery',
     'moderator' => '/moderator',
-    'admin' || 'super_admin' => '/admin',
+    'super_admin' => '/super-admin',
+    'admin' => '/admin',
     _ => '/shopkeeper',
   };
 }
@@ -73,7 +77,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         return loc == '/complete-profile' ? null : '/complete-profile';
       }
 
-      if (user.isPendingApproval) {
+      if (user.isBlocked || user.isPendingApproval) {
         return loc == '/pending-verification' ? null : '/pending-verification';
       }
 
@@ -84,22 +88,32 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       final role = user.effectiveRole;
-      final isAdmin = role == 'admin' || role == 'super_admin';
+      final isSuperAdmin = role == 'super_admin';
+      final isAdmin = role == 'admin' || isSuperAdmin;
       final isProducer = role == 'supplier' || role == 'producer';
       final isBuyer = role == 'shopkeeper' || role == 'buyer';
+      if (loc.startsWith('/super-admin') && !isSuperAdmin) {
+        return routeForUser(user);
+      }
       if (loc.startsWith('/admin') && !isAdmin) {
         return routeForUser(user);
       }
       if (loc.startsWith('/moderator') && role != 'moderator' && !isAdmin) {
         return routeForUser(user);
       }
-      if (loc.startsWith('/supplier') && !isProducer && !isAdmin) {
+      if ((loc.startsWith('/supplier') || loc == '/add-product') &&
+          !isProducer &&
+          !isAdmin) {
         return routeForUser(user);
       }
-      if (loc.startsWith('/delivery') && role != 'delivery' && !isAdmin) {
+      if ((loc.startsWith('/delivery') || loc == '/deliveries') &&
+          role != 'delivery' &&
+          !isAdmin) {
         return routeForUser(user);
       }
-      if (loc.startsWith('/shopkeeper') && !isBuyer) {
+      if ((loc.startsWith('/shopkeeper') || loc == '/cart') &&
+          !isBuyer &&
+          !isAdmin) {
         return routeForUser(user);
       }
       return null;
@@ -125,6 +139,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/delivery', builder: (_, __) => const DeliveryShell()),
       GoRoute(path: '/moderator', builder: (_, __) => const ModeratorShell()),
       GoRoute(path: '/admin', builder: (_, __) => const AdminShell()),
+      GoRoute(
+        path: '/super-admin',
+        builder: (_, __) => const SuperAdminShell(),
+      ),
+      GoRoute(path: '/favourites', builder: (_, __) => const FavouritesScreen()),
+      GoRoute(
+        path: '/support-tickets',
+        builder: (_, __) => const SupportTicketsScreen(),
+      ),
       GoRoute(path: '/products', builder: (_, __) => const ProductsScreen()),
       GoRoute(
         path: '/products/:id',

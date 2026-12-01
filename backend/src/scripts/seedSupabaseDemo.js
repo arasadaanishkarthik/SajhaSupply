@@ -52,7 +52,7 @@ async function ensureSupabaseDemoUsers() {
             email: spec.email,
             password,
             email_confirm: true,
-            user_metadata: { full_name: spec.name, demo_role: spec.role },
+            user_metadata: { full_name: spec.name, demo_role: spec.role, username: spec.username },
           }),
         });
         if (!createRes.ok) {
@@ -62,12 +62,34 @@ async function ensureSupabaseDemoUsers() {
         supabaseUser = await createRes.json();
       }
 
+      const updateRes = await fetch(
+        `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(supabaseUser.id)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: secretKey,
+            Authorization: `Bearer ${secretKey}`,
+          },
+          body: JSON.stringify({
+            password,
+            email_confirm: true,
+            user_metadata: { full_name: spec.name, demo_role: spec.role, username: spec.username },
+          }),
+        },
+      );
+      if (!updateRes.ok) {
+        const msg = await updateRes.text();
+        throw new Error(`Failed to update Supabase demo user ${spec.email}: ${msg}`);
+      }
+
       await User.updateOne(
         { email: spec.email, isDemo: true },
         {
           $set: {
             supabaseUserId: supabaseUser.id,
             authProvider: 'supabase',
+            username: spec.username,
             isEmailVerified: true,
           },
         },

@@ -23,7 +23,7 @@ flowchart LR
 ## 3. Dual Demo Modes
 
 1. **Local Demo Mode (Backup)**: Uses preserved `users` and `demoCredentials` in `src/data/users.js` (and local mock fallback in Flutter) for offline UI previews. Local demo sessions never attach backend bearer tokens and cannot invoke protected backend endpoints.
-2. **Supabase Demo Mode**: Provisioned via `npm --prefix backend run seed:demo` and `npm --prefix backend run seed:supabase-demo` (non-production only, `ENABLE_DEMO_ACCOUNTS=true`) with `isDemo: true` isolation in MongoDB.
+2. **Supabase Demo Mode**: Provisioned via `npm --prefix backend run seed:demo` and `npm --prefix backend run seed:supabase-demo` (non-production only, `ENABLE_DEMO_ACCOUNTS=true`) with `isDemo: true` isolation in MongoDB. Shopkeeper, supplier, delivery, moderator, admin, and super-admin demo accounts authenticate through Supabase; the local preview accounts remain available separately.
 
 ## 4. Verification Commands
 

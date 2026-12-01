@@ -10,7 +10,7 @@ export default function ProducersPage() {
 
   useEffect(() => {
     apiRequest('/products/suppliers')
-      .then((res) => setProducers(res.data || []))
+      .then((res) => setProducers(Array.isArray(res) ? res : res?.data || []))
       .catch(() => setProducers([]))
       .finally(() => setLoading(false));
   }, []);

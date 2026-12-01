@@ -21,7 +21,7 @@ export default function CollectiveSellingWorkspace({ mode = 'buyer' }) {
     setLoading(true);
     try {
       const res = await apiRequest(isProducer ? '/collective-requests' : '/collective-requests?mine=true');
-      setRequests(res.data || []);
+      setRequests(Array.isArray(res) ? res : res?.data || []);
     } catch {
       setRequests([]);
     } finally {
@@ -36,7 +36,7 @@ export default function CollectiveSellingWorkspace({ mode = 'buyer' }) {
   const loadDetail = async (id) => {
     try {
       const res = await apiRequest(`/collective-requests/${id}`);
-      setSelected(res.data);
+      setSelected(res?.data || res);
     } catch (err) {
       toast.error(err.message || 'Could not load collective request details');
     }
@@ -47,12 +47,12 @@ export default function CollectiveSellingWorkspace({ mode = 'buyer' }) {
     try {
       await apiRequest('/collective-requests', {
         method: 'POST',
-        body: JSON.stringify({
+        body: {
           productName,
           requiredQuantity: Number(requiredQuantity),
           unit,
           preferredPrice: Number(preferredPrice),
-        }),
+        },
       });
       toast.success('Collective requirement created');
       setProductName('');
@@ -66,10 +66,10 @@ export default function CollectiveSellingWorkspace({ mode = 'buyer' }) {
     try {
       await apiRequest(`/collective-requests/${reqId}/contributions`, {
         method: 'POST',
-        body: JSON.stringify({
+        body: {
           offeredQuantity: Number(offeredQty),
           pricePerUnit: Number(pricePerUnit),
-        }),
+        },
       });
       toast.success('Contribution submitted!');
       loadDetail(reqId);
@@ -83,7 +83,7 @@ export default function CollectiveSellingWorkspace({ mode = 'buyer' }) {
     try {
       await apiRequest(`/collective-requests/contributions/${contribId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: { status },
       });
       toast.success(`Contribution ${status}`);
       loadDetail(reqId);

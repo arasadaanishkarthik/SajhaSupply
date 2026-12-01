@@ -8,7 +8,7 @@ export default function AdminEnquiries() {
 
   useEffect(() => {
     apiRequest('/admin/enquiries')
-      .then((res) => setEnquiries(res.data || []))
+      .then((res) => setEnquiries(Array.isArray(res) ? res : res?.data || []))
       .catch(() => setEnquiries([]))
       .finally(() => setLoading(false));
   }, []);

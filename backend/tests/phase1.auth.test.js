@@ -158,9 +158,20 @@ describe('Phase 1: Supabase JWT Verification, Profile Sync, Legacy Migration & I
   it('rejects suspended/disabled accounts and seeds repeatable demo profiles', async () => {
     const first = await seedDemoData();
     const second = await seedDemoData();
-    assert.equal(Object.keys(first.users).length, 4);
-    assert.equal(Object.keys(second.users).length, 4);
-    assert.equal(await User.countDocuments({ isDemo: true }), 4);
+    assert.equal(Object.keys(first.users).length, 6);
+    assert.equal(Object.keys(second.users).length, 6);
+    assert.equal(await User.countDocuments({ isDemo: true }), 6);
+    assert.equal(await User.countDocuments({ isDemo: true, username: { $exists: true } }), 6);
+
+    const demoAccounts = await request(app).get('/api/auth/demo-accounts');
+    assert.equal(demoAccounts.status, 200);
+    assert.equal(demoAccounts.body.data.accounts.length, 6);
+    assert.deepEqual(
+      demoAccounts.body.data.accounts.map((account) => account.role).sort(),
+      ['admin', 'delivery', 'moderator', 'shopkeeper', 'super_admin', 'supplier'],
+    );
+    assert.ok(demoAccounts.body.data.accounts.every((account) => account.username));
+    assert.ok(demoAccounts.body.data.accounts.every((account) => !('password' in account)));
     assert.equal(await VillageHub.countDocuments({ isDemo: true }), 5);
     assert.equal(await Dispute.countDocuments({ isDemo: true }), 2);
     assert.equal(await AuditLog.countDocuments({ isDemo: true }), 2);

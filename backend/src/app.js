@@ -101,16 +101,14 @@ app.use(
   }),
 );
 
-app.use(
-  '/api/auth',
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: process.env.NODE_ENV === 'test' ? 1000 : 100,
-    standardHeaders: true,
-    legacyHeaders: false,
-  }),
-  authRoutes,
-);
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: process.env.NODE_ENV === 'test' ? 1000 : 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use('/api/auth', authLimiter, authRoutes);
 function mountApiRoutes(prefix) {
   app.use(`${prefix}/products`, productRoutes);
   app.use(`${prefix}/users`, userRoutes);
@@ -140,7 +138,7 @@ function mountApiRoutes(prefix) {
 
 mountApiRoutes('/api');
 mountApiRoutes('/api/v1');
-app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/auth', authLimiter, authRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

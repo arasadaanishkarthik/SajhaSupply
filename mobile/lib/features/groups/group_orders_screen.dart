@@ -313,10 +313,15 @@ class _GroupOrdersScreenState extends ConsumerState<GroupOrdersScreen> {
                               itemBuilder: (context, i) {
                                 final g = filtered[i];
                                 final current =
-                                    (g['currentQuantity'] as num?)?.toInt() ??
+                                    ((g['currentQty'] ?? g['currentQuantity'])
+                                            as num?)
+                                        ?.toInt() ??
                                     0;
                                 final target =
-                                    (g['targetQuantity'] as num?)?.toInt() ?? 1;
+                                    ((g['targetQty'] ?? g['targetQuantity'])
+                                            as num?)
+                                        ?.toInt() ??
+                                    1;
                                 final progress = (current / target).clamp(
                                   0.0,
                                   1.0,

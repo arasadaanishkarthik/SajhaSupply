@@ -16,7 +16,7 @@ export default function EnquiriesPage({ mode = 'buyer' }) {
     setLoading(true);
     try {
       const res = await apiRequest(isProducer ? '/enquiries/received' : '/enquiries/sent');
-      setEnquiries(res.data || []);
+      setEnquiries(Array.isArray(res) ? res : res?.data || []);
     } catch {
       setEnquiries([]);
     } finally {
@@ -32,7 +32,7 @@ export default function EnquiriesPage({ mode = 'buyer' }) {
     try {
       await apiRequest(`/enquiries/${id}/respond`, {
         method: 'PATCH',
-        body: JSON.stringify({ action, ...payload }),
+        body: { action, ...payload },
       });
       toast.success(`Enquiry ${action}ed`);
       setReviseTarget(null);
@@ -44,7 +44,7 @@ export default function EnquiriesPage({ mode = 'buyer' }) {
 
   const confirmOrder = async (id) => {
     try {
-      await apiRequest(`/enquiries/${id}/confirm`, { method: 'POST', body: JSON.stringify({}) });
+      await apiRequest(`/enquiries/${id}/confirm`, { method: 'POST', body: {} });
       toast.success('Enquiry confirmed and order created!');
       load();
     } catch (err) {

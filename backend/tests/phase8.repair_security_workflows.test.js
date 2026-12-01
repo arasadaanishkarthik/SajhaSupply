@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
+import bcrypt from 'bcryptjs';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
 import Product from '../src/models/Product.js';
@@ -99,6 +100,38 @@ describe('Phase 8: Security, Username Login, Language Persistence, MOQ, Expiry, 
       .send({ username: 'rama_mart_01', password: 'Correct#123' });
     assert.equal(okLogin.status, 200);
     assert.equal(okLogin.body.data.session.access_token, tokenA);
+  });
+
+  it('uses Supabase sessions for username logins on Supabase-linked demo profiles', async () => {
+    const token = await signSupabaseTestJwt({
+      sub: 'demo-supabase-shopkeeper',
+      email: 'shopkeeper@sajhasupply.demo',
+      emailVerified: true,
+    });
+    await User.create({
+      supabaseUserId: 'demo-supabase-shopkeeper',
+      name: 'Demo Shopkeeper',
+      email: 'shopkeeper@sajhasupply.demo',
+      username: 'shopkeeper_demo',
+      passwordHash: await bcrypt.hash('demo123', 10),
+      role: 'shopkeeper',
+      accountStatus: 'active',
+      verificationStatus: 'verified',
+      isEmailVerified: true,
+      isDemo: true,
+    });
+    setPasswordAuthForTest(async (email, password) => {
+      assert.equal(email, 'shopkeeper@sajhasupply.demo');
+      assert.equal(password, 'demo123');
+      return { access_token: token, refresh_token: 'refresh-demo', expires_in: 3600 };
+    });
+
+    const response = await request(app)
+      .post('/api/auth/username-login')
+      .send({ username: 'shopkeeper_demo', password: 'demo123', role: 'shopkeeper' });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.data.session.access_token, token);
+    assert.equal(response.body.data.token, undefined);
   });
 
   it('enforces MOQ on checkout, restores partial-fulfill stock, escapes invoice HTML, and guards KYC uploads', async () => {

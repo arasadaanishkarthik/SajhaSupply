@@ -19,6 +19,7 @@ export function signLocalUserToken(user) {
     localUserId: String(user._id),
     email: user.email || null,
     role: user.role || 'buyer',
+    tokenVersion: user.tokenVersion ?? 0,
     jti: crypto.randomUUID(),
   };
   return jwt.sign(payload, getLocalJwtSecret(), {
@@ -41,13 +42,14 @@ export function verifyLocalUserToken(token) {
     localUserId: String(decoded.localUserId),
     email: decoded.email || null,
     role: decoded.role || 'buyer',
+    tokenVersion: typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : null,
     jti: decoded.jti || null,
     exp: decoded.exp || null,
     isLocalToken: true,
   };
 }
 
-async function verifyAnyAuthToken(token) {
+export async function verifyAnyAuthToken(token) {
   try {
     return await verifySupabaseToken(token);
   } catch {
@@ -101,6 +103,17 @@ export async function resolveMongoUserFromClaims(claims) {
       error: user.suspensionReason || 'Your account has been suspended or disabled.',
       code: 'ACCOUNT_DISABLED',
       status: 403,
+    };
+  }
+  if (
+    claims?.isLocalToken &&
+    typeof claims.tokenVersion === 'number' &&
+    claims.tokenVersion !== (user.tokenVersion ?? 0)
+  ) {
+    return {
+      error: 'Session has been revoked. Please sign in again.',
+      code: 'SESSION_REVOKED',
+      status: 401,
     };
   }
   if (user.isDemo && !isDemoModeEnabled()) {

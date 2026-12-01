@@ -12,7 +12,7 @@ export default function FavouritesPage() {
     setLoading(true);
     try {
       const res = await apiRequest('/favourites');
-      setItems(res.data || []);
+      setItems(Array.isArray(res) ? res : res?.data || []);
     } catch {
       setItems([]);
     } finally {

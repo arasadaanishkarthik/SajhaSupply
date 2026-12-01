@@ -125,18 +125,21 @@ class Product {
           (j['wholesalePrice'] as num?)?.toDouble() ??
           (j['price'] as num?)?.toDouble() ??
           0,
-      moq: (j['moq'] as num?)?.toInt() ?? 1,
-      stock: (j['stock'] as num?)?.toInt() ?? 0,
+      moq: ((j['minimumOrderQuantity'] ?? j['minBulkQty'] ?? j['moq']) as num?)
+              ?.toInt() ??
+          1,
+      stock: ((j['availableStock'] ?? j['stock']) as num?)?.toInt() ?? 0,
       lowStockThreshold: (j['lowStockThreshold'] as num?)?.toInt() ?? 10,
       supplierName: supplier is Map
           ? (supplier['company'] ?? supplier['name'] ?? 'Supplier').toString()
-          : (j['supplierName'] ?? 'Verified Supplier').toString(),
+          : (j['supplier'] ?? j['supplierName'] ?? 'Verified Supplier')
+              .toString(),
       supplierId: supplier is Map
           ? (supplier['_id'] ?? '').toString()
-          : (supplier ?? '').toString(),
+          : (j['supplierUserId'] ?? supplier ?? '').toString(),
       supplierVillage: supplier is Map
           ? (supplier['village'] ?? '').toString()
-          : '',
+          : (j['supplierVillage'] ?? j['location'] ?? '').toString(),
       location: (j['location'] ?? '').toString(),
       serviceVillages: (j['serviceVillages'] as List? ?? const [])
           .map((village) => village.toString())
@@ -163,13 +166,24 @@ class CartItem {
   double get lineTotal => unitPrice * quantity;
   double get retailTotal => product.price * quantity;
 
-  factory CartItem.fromJson(Map<String, dynamic> j) => CartItem(
-    id: (j['_id'] ?? '').toString(),
-    product: Product.fromJson(
-      Map<String, dynamic>.from(j['productId'] ?? const {}),
-    ),
-    quantity: (j['quantity'] as num?)?.toInt() ?? 1,
-  );
+  factory CartItem.fromJson(Map<String, dynamic> j) {
+    final rawProduct = j['productId'];
+    final Map<String, dynamic> productMap;
+    if (rawProduct is Map) {
+      productMap = Map<String, dynamic>.from(rawProduct);
+    } else if (j['product'] is Map) {
+      productMap = Map<String, dynamic>.from(j['product'] as Map);
+    } else {
+      // Backend presentCart() spreads product fields at root with string productId
+      productMap = Map<String, dynamic>.from(j)
+        ..['_id'] = (rawProduct ?? j['_id'] ?? j['id'] ?? '').toString();
+    }
+    return CartItem(
+      id: (j['itemId'] ?? j['_id'] ?? j['id'] ?? '').toString(),
+      product: Product.fromJson(productMap),
+      quantity: (j['quantity'] as num?)?.toInt() ?? 1,
+    );
+  }
 }
 
 class CartSummary {
@@ -198,12 +212,16 @@ class CartSummary {
         .toList();
     return CartSummary(
       items: items,
-      totalRetail: (j['totalRetail'] as num?)?.toDouble() ?? 0,
-      totalBulk: (j['totalBulk'] as num?)?.toDouble() ?? 0,
-      savings: (j['savings'] as num?)?.toDouble() ?? 0,
+      totalRetail: ((j['totalRetailAmount'] ?? j['totalRetail']) as num?)
+              ?.toDouble() ??
+          0,
+      totalBulk:
+          ((j['totalAmount'] ?? j['totalBulk']) as num?)?.toDouble() ?? 0,
+      savings: ((j['totalSavings'] ?? j['savings']) as num?)?.toDouble() ?? 0,
       totalItems: (j['totalItems'] as num?)?.toInt() ?? items.length,
-      qualifiesWholesale: j['qualifiesWholesale'] == true,
-      moqIssues: (j['moqIssues'] as List? ?? const [])
+      qualifiesWholesale:
+          j['validForCheckout'] == true || j['qualifiesWholesale'] == true,
+      moqIssues: ((j['issues'] ?? j['moqIssues']) as List? ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList(),
@@ -284,7 +302,8 @@ class AppUser {
 
   bool get isPendingApproval =>
       accountStatus == 'pending' ||
-      ((role == 'supplier' || role == 'delivery') &&
+      accountStatus == 'pending_verification' ||
+      ((role == 'supplier' || role == 'producer' || role == 'delivery') &&
           !isVerified &&
           accountStatus != 'active');
 
@@ -316,7 +335,7 @@ class AppUser {
     company: (j['company'] ?? '').toString(),
     businessType: (j['businessType'] ?? '').toString(),
     vehicleType: (j['vehicleType'] ?? '').toString(),
-    businessAddress: (j['businessAddress'] ?? '').toString(),
+    businessAddress: (j['address'] ?? j['businessAddress'] ?? '').toString(),
     city: (j['city'] ?? j['village'] ?? '').toString(),
     district: (j['district'] ?? '').toString(),
     state: (j['state'] ?? '').toString(),
@@ -326,11 +345,14 @@ class AppUser {
         .map((e) => e.toString())
         .toList(),
     profilePhotoUrl: (j['profilePhotoUrl'] ?? '').toString(),
-    verificationDocs: (j['verificationDocs'] as List? ?? const [])
-        .map((e) => e.toString())
-        .toList(),
-    emailVerified: j['emailVerified'] != false,
-    isVerified: j['isVerified'] == true,
+    verificationDocs:
+        ((j['verificationDocumentUrls'] ?? j['verificationDocs']) as List? ??
+                const [])
+            .map((e) => e.toString())
+            .toList(),
+    emailVerified: (j['isEmailVerified'] ?? j['emailVerified']) != false,
+    isVerified:
+        j['isVerified'] == true || j['verificationStatus'] == 'verified',
     isSuspended: j['isSuspended'] == true,
     isDemo: j['isDemo'] == true,
     rating: (j['rating'] as num?)?.toDouble() ?? 0,

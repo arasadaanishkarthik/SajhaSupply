@@ -213,7 +213,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
         if (_username.text.trim().isNotEmpty)
           'username': _username.text.trim().toLowerCase(),
         'phone': _phone.text.trim(),
-        'businessAddress': _address.text.trim(),
+        'address': _address.text.trim(),
         'city': _city.text.trim(),
         'village': _city.text.trim(),
         'district': _district.text.trim(),
@@ -226,7 +226,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
           'businessType': _businessType.text.trim(),
           'productCategories': _selectedCategories,
           if (_verificationDocs.isNotEmpty)
-            'verificationDocs': _verificationDocs,
+            'verificationDocumentUrls': _verificationDocs,
         } else ...{
           'shopName': _businessName.text.trim(),
           'shopType': _businessType.text.trim(),

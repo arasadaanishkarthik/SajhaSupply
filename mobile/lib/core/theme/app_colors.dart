@@ -12,12 +12,15 @@ class AppColors {
   static const white = Color(0xFFFFFFFF);
 
   // Neutral & semantic tokens
-  static const ink = Color(0xFF17251F);
-  static const muted = Color(0xFF5F6D63);
-  static const border = Color(0xFFE1E6DC);
+  static const ink = Color(0xFF263326);
+  static const muted = Color(0xFF66735D);
+  static const border = Color(0xFFE5E8DA);
   static const amber = Color(0xFFD97706);
   static const amberSoft = Color(0xFFFFF8E6);
   static const danger = Color(0xFFDC2626);
+  static const dangerSoft = Color(0xFFFEE2E2);
+  static const success = Color(0xFF166534);
+  static const successSoft = Color(0xFFDCFCE7);
   static const info = Color(0xFF2563EB);
+  static const infoSoft = Color(0xFFDBEAFE);
 }
-

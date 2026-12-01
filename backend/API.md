@@ -12,6 +12,7 @@ All protected API routes validate **Supabase access tokens** via `jose` against 
 - `POST /api/auth/logout` — revokes token `jti` via TTL-indexed `RevokedToken`.
 - `POST /api/auth/push-token` — registers mobile/web push token.
 - `GET /api/auth/demo-accounts` — lists Supabase Demo Mode account metadata when `ENABLE_DEMO_ACCOUNTS=true` and `NODE_ENV !== 'production'` (never returns passwords).
+- To show username/password quick-fill buttons on the web login page, set `VITE_ENABLE_SUPABASE_DEMO=true`. In a non-production environment, set `ENABLE_DEMO_ACCOUNTS=true` and server-only `SUPABASE_SECRET_KEY` in `backend/.env`, then run `npm --prefix backend run seed:demo` followed by `npm --prefix backend run seed:supabase-demo`.
 - `GET /api/auth/admin-only` — verifies MongoDB `role === 'admin'` enforcement.
 
 ## Products & Marketplace
@@ -44,7 +45,7 @@ All protected API routes validate **Supabase access tokens** via `jose` against 
 ## Scripts
 
 - `npm run seed` — seed real catalog products (`isDemo: false`)
-- `npm run seed:demo` — repeatable, isolated demo seed for the four role accounts, catalog, orders, groups, deliveries, invoices, payments, reviews, disputes, village hubs, audit history, and notifications (`ENABLE_DEMO_ACCOUNTS=true`, non-production only)
+- `npm run seed:demo` — repeatable, isolated demo seed for six role accounts (shopkeeper, supplier, delivery, moderator, admin, and super admin), catalog, orders, groups, deliveries, invoices, payments, reviews, disputes, village hubs, audit history, and notifications (`ENABLE_DEMO_ACCOUNTS=true`, non-production only). Demo usernames are `shopkeeper_demo`, `supplier_demo`, `delivery_demo`, `moderator_demo`, `admin_demo`, and `superadmin_demo`; default passwords are `demo123` except admin and super admin (`admin123`). `DEMO_*_PASSWORD` environment variables can override the defaults.
 - `npm run seed:supabase-demo` — provision & link real Supabase Auth demo users (requires server-only `SUPABASE_SECRET_KEY`)
 - `npm run create-admin` — securely create an admin profile (`ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD`)
 - `npm run link-admin` — link an existing or new admin account to a Supabase UID (`ADMIN_EMAIL`, `ADMIN_USERNAME`, and `ADMIN_SUPABASE_UID`)

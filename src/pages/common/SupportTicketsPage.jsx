@@ -14,7 +14,7 @@ export default function SupportTicketsPage() {
     setLoading(true);
     try {
       const res = await apiRequest('/support-tickets/mine');
-      setTickets(res.data || []);
+      setTickets(Array.isArray(res) ? res : res?.data || []);
     } catch {
       setTickets([]);
     } finally {
@@ -31,7 +31,7 @@ export default function SupportTicketsPage() {
     try {
       await apiRequest('/support-tickets', {
         method: 'POST',
-        body: JSON.stringify({ subject, category, description }),
+        body: { subject, category, description },
       });
       toast.success('Support ticket submitted');
       setSubject('');

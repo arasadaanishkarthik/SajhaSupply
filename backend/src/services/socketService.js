@@ -1,6 +1,5 @@
 import { Server } from 'socket.io';
-import { verifySupabaseToken } from './supabaseJwt.js';
-import { resolveMongoUserFromClaims } from '../middleware/auth.js';
+import { resolveMongoUserFromClaims, verifyAnyAuthToken } from '../middleware/auth.js';
 import { normalizeRole } from '../config/permissions.js';
 
 let ioInstance = null;
@@ -20,7 +19,7 @@ export function initSocket(httpServer, { corsOrigins = [] } = {}) {
       if (!authToken) {
         return next(new Error('Authentication required'));
       }
-      const claims = await verifySupabaseToken(authToken);
+      const claims = await verifyAnyAuthToken(authToken);
       const resolved = await resolveMongoUserFromClaims(claims);
       if (resolved.error || !resolved.user) {
         return next(new Error(resolved.error || 'Authentication failed'));

@@ -9,7 +9,7 @@ export default function CollectiveSellingPage() {
 
   useEffect(() => {
     apiRequest('/collective-requests')
-      .then((res) => setRequests(res.data || []))
+      .then((res) => setRequests(Array.isArray(res) ? res : res?.data || []))
       .catch(() => setRequests([]))
       .finally(() => setLoading(false));
   }, []);

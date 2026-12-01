@@ -352,15 +352,17 @@ export default function LoginPage() {
                       key={account.role}
                       type="button"
                       onClick={() => {
-                        setEmail(account.email);
-                        toast.info(`Email filled for ${account.shortLabel || account.role}. Enter the configured password to sign in.`);
+                        const credential = demoCredentials.find((item) => item.role === account.role);
+                        setEmail(account.username || account.email);
+                        setPassword(credential?.password || '');
+                        toast.info(`Demo username and password filled for ${account.shortLabel || account.role}. Select Sign In to continue.`);
                       }}
                       className="flex items-center gap-2 p-2 bg-forest-50/60 hover:bg-forest-50 border border-forest-100 rounded-xl text-left text-xs"
                     >
                       <span>{account.icon || '👤'}</span>
                       <span className="min-w-0">
                         <span className="block font-bold text-[#17251F] truncate">{account.shortLabel || account.role}</span>
-                        <span className="block text-[10px] text-[#64746B] truncate">{account.email}</span>
+                        <span className="block text-[10px] text-[#64746B] truncate">{account.username ? `@${account.username}` : account.email}</span>
                       </span>
                     </button>
                   ))}

@@ -45,3 +45,6 @@ A separate server-side request made with the browser public key was rejected
 with HTTP 403 because this EmailJS account disables API access from
 non-browser environments. The browser SDK path succeeded; the backend sender
 using its private key has not been live-tested in this environment.
+
+
+

@@ -300,6 +300,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 16),
+                ProfileSectionCard(
+                  title: 'QUICK ACCESS',
+                  children: [
+                    ProfileMenuTile(
+                      icon: Icons.favorite_outline,
+                      title: 'Saved Favourites',
+                      subtitle: 'Your bookmarked products & producers',
+                      onTap: () => context.push('/favourites'),
+                    ),
+                    const Divider(height: 1),
+                    ProfileMenuTile(
+                      icon: Icons.support_agent_outlined,
+                      title: 'Support Helpdesk',
+                      subtitle: 'Submit or track support tickets',
+                      onTap: () => context.push('/support-tickets'),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 20),
                 OutlinedButton.icon(
                   onPressed: () async {

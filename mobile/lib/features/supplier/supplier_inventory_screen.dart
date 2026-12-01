@@ -341,6 +341,24 @@ class _SupplierInventoryScreenState
 
     if (ok == true) {
       try {
+        String? uploadedImageUrl;
+        if (selectedImage != null) {
+          try {
+            uploadedImageUrl = await ref
+                .read(platformRepositoryProvider)
+                .uploadProductImage(existing?.id ?? '', selectedImage!.path);
+          } catch (uploadErr) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Image upload failed: ${apiMessage(uploadErr)}',
+                  ),
+                ),
+              );
+            }
+          }
+        }
         final payload = {
           'name': nameCtrl.text.trim(),
           'category': catCtrl.text.trim(),
@@ -350,27 +368,18 @@ class _SupplierInventoryScreenState
           'description': descCtrl.text.trim(),
           'price': double.tryParse(priceCtrl.text.trim()) ?? 100,
           'wholesalePrice': double.tryParse(wholesaleCtrl.text.trim()) ?? 90,
-          'moq': int.tryParse(moqCtrl.text.trim()) ?? 1,
-          'stock': int.tryParse(stockCtrl.text.trim()) ?? 0,
+          'minimumOrderQuantity': int.tryParse(moqCtrl.text.trim()) ?? 1,
+          'availableStock': int.tryParse(stockCtrl.text.trim()) ?? 0,
           'lowStockThreshold': int.tryParse(lowStockCtrl.text.trim()) ?? 10,
+          if (uploadedImageUrl != null && uploadedImageUrl.isNotEmpty)
+            'image': uploadedImageUrl,
         };
-        final savedProduct = existing == null
-            ? await ref.read(platformRepositoryProvider).createProduct(payload)
-            : await ref
-                .read(platformRepositoryProvider)
-                .updateProduct(existing.id, payload);
-        if (selectedImage != null) {
-          try {
-            await ref
-                .read(platformRepositoryProvider)
-                .uploadProductImage(savedProduct.id, selectedImage!.path);
-          } catch (uploadErr) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Product saved, but image upload failed: ${apiMessage(uploadErr)}')),
-              );
-            }
-          }
+        if (existing == null) {
+          await ref.read(platformRepositoryProvider).createProduct(payload);
+        } else {
+          await ref
+              .read(platformRepositoryProvider)
+              .updateProduct(existing.id, payload);
         }
         ref.invalidate(supplierProductsProvider);
         if (mounted) {
